@@ -69,12 +69,10 @@ median and 90th percentile; nudge only when the user wants it; line up
 waveform phase across every cut so the crossfade does not dip, and judge the
 edit in context, not on the look of the waveform.
 
-## One masking case from the catalog
+## One masking case
 
 A low-mid-heavy bass synth against a baritone voice piled up in 100-500 Hz in
-one mix (`roughmix rules --catalog`, the research catalog of starting
-points). The fix was on the synth,
-which is the general rule `give-each-instrument-its-own-bands` (high): decide
+one mix. The fix was on the synth, which is the general rule `give-each-instrument-its-own-bands` (high): decide
 who owns each band.
 
 ## In roughmix

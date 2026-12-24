@@ -3,7 +3,9 @@
 Practice mixes live here as a **manifest and a log, never as audio**. The
 material comes from Cambridge-MT's multitrack library, which is free for
 educational use only: do not commit it, do not put it in a demo, and do not
-use a mix of it in a portfolio without the artist's permission. Download it
+use a mix of it in a portfolio without the artist's permission. Training an AI
+model on it needs a licence from the contributors, and research use has not
+been agreed with them (https://cambridge-mt.com/ms/mtk-faq). Download it
 into a folder outside this repository when you need it, and delete it after.
 
 - `manifest.yaml`: the practice projects, in order, and what each one is for.

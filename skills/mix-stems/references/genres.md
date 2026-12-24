@@ -84,8 +84,8 @@ starting point.
   (`programmed-drums-need-performance`, medium). Layered loops are either
   sliced and aligned to the programmed hits or high-passed, the common
   practice (`layered-hits-align-or-separate`; `disagreements`).
-- A low-mid-heavy bass synth against a low voice piles up in 100-500 Hz (the
-  catalog; see `bass.md`).
+- A low-mid-heavy bass synth against a low voice piles up in 100-500 Hz (see
+  `bass.md`).
 
 ## Lo-fi and deliberately dark styles
 

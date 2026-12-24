@@ -462,12 +462,6 @@ def cmd_rules(args) -> dict:
         out["starting_points"] = points
         out["starting_points_formula"] = ("gain_db = target_stem_lufs - the stem's integrated loudness before the fader "
                                           "(inspect.json files[].level.integrated_lufs); `roughmix session set --track X --starting-point` does the measurement itself")
-    if args.catalog:
-        want = [w for i in (args.starting_points or "").split(",") if i.strip() for w in _words(i)]
-        cat = rules.get("starting_points", {}).get("catalog") or []
-        out["catalog"] = [c for c in cat
-                          if (not want or any(w in _words(c.get("applies_to", "")) for w in want))
-                          and (not words or all(w in set(_words(" ".join(str(v) for v in c.values()))) for w in words))]
     return out
 
 
@@ -776,7 +770,6 @@ def build_parser() -> argparse.ArgumentParser:
     ru.add_argument("--confidence", choices=("high", "medium", "low"))
     ru.add_argument("--limit", type=int, default=40)
     ru.add_argument("--starting-points", help="engine starting points for these instruments: kick,bass,lead_vocals")
-    ru.add_argument("--catalog", action="store_true", help="also the research catalog of starting points")
     ru.add_argument("--rules", help="use another rules.yaml")
     common(ru, session=False)
     ru.set_defaults(func=cmd_rules)
