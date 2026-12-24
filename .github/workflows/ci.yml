@@ -1,0 +1,30 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install from the lock file
+        run: uv sync --frozen
+      - name: The install must pass its own check
+        run: uv run roughmix doctor --compact
+      - name: Tests
+        run: uv run pytest
+      - name: The skill stays under 500 lines
+        run: |
+          lines=$(wc -l < skills/mix-stems/SKILL.md)
+          echo "SKILL.md: $lines lines"
+          test "$lines" -lt 500

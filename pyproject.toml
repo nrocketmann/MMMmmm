@@ -1,0 +1,69 @@
+[project]
+name = "roughmix"
+version = "0.1.0"
+description = "Turn a folder of raw stems into a decent rough mix, plus a session you can open in your DAW."
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+keywords = ["audio", "mixing", "stems", "daw", "agent-skills"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Multimedia :: Sound/Audio",
+  "Topic :: Multimedia :: Sound/Audio :: Analysis",
+]
+dependencies = [
+  # Processing: EQ, compressor, gate, limiter, reverb, delay (GPLv3, hence this project's licence).
+  "pedalboard>=0.9.16",
+  "numpy>=1.26",
+  "scipy>=1.11",
+  "soundfile>=0.12.1",
+  # Onsets, tempo and spectral features.
+  "librosa>=1.0.1,<2",
+  # AAF writing. Pure Python; pinned because the project is lightly maintained.
+  "pyaaf2==1.7.1",
+  # PNG plots: the agent cannot hear, so plots are its second opinion.
+  "matplotlib>=3.8",
+  # knowledge/rules.yaml
+  "pyyaml>=6",
+]
+
+[project.scripts]
+roughmix = "roughmix.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/roughmix"]
+
+# knowledge/ and skills/ live at the repo root so agents can read them in place.
+# A wheel build copies the rules in next to the code so `check` and `session init`
+# can still find them after a non-editable install.
+[tool.hatch.build.targets.wheel.force-include]
+"knowledge" = "roughmix/knowledge"
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "knowledge", "skills", "scripts", "practice", "tests", "README.md", "LICENSE", "pyproject.toml", "uv.lock", "AGENTS.md", ".python-version"]
+
+[dependency-groups]
+dev = [
+  "pytest>=8",
+  # Dev-only: validate DAWproject XML against Bitwig's schema, and parse .rpp back.
+  "xmlschema>=3",
+  "rppxml>=0.1.4",
+  # Dev-only: an independent BS.1770 meter to check ours against.
+  "pyloudnorm>=0.1.2",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+addopts = "-q"
+filterwarnings = [
+  "ignore::DeprecationWarning",
+  "ignore::FutureWarning",
+]

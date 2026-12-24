@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Audio never belongs in this repository: not the practice library (educational
+# use only), not anyone's stems, not renders. The tests synthesise what they need.
+*.wav
+*.aif
+*.aiff
+*.flac
+*.mp3
+*.ogg
+*.m4a
+*.aaf
+*.dawproject
+*.RPP
+
+# Song folders created by running roughmix inside the checkout
+song/
+stems/
+stems_processed/
+daw/
+
+# Local research cache (raw source pages are never committed: only notes with links are)
+.cache/

@@ -1,0 +1,64 @@
+# Practice projects, in the order they should be mixed.
+#
+# Source: Cambridge-MT, "suggestions for newcomers" (https://cambridge-mt.com/ms/mtk-newbies/),
+# read at the source on 2026-12-22. Terms: educational use only
+# (https://cambridge-mt.com/ms/mtk-faq/): the audio is never committed, never demonstrated and
+# deleted after the pass; "local_dir" is where a pass kept it, on the machine that ran it.
+#
+# status: pending | done | held-out
+# Each "passes" count is one complete run (init, phase, render, check, comparison).
+
+library: Cambridge-MT multitracks
+local_root: null      # set per machine, for example ~/roughmix-practice
+projects:
+  - order: 1
+    artist: Secretariat
+    song: "Over The Top"
+    style: Americana
+    download: "excerpt, 10 tracks, 44.1 kHz, about 20 MB"
+    reference_mix: "excerpt preview MP3 (mastered)"
+    why: "small and quick; proves the pipeline"
+    status: done
+    passes: 2
+    local_dir: /tmp/roughmix-practice/01 (deleted after the pass)
+    result: "cold test by a fresh agent from the docs alone, then a re-run with the fixed tool; low end within 2.3 dB of the published mix, tone and width apart; no starting point changed"
+
+  - order: 2
+    artist: Spektakulatius
+    song: "Wayfaring Stranger"
+    style: acoustic jazz
+    download: "excerpt, 9 tracks, about 62 MB"
+    reference_mix: "excerpt preview MP3; unmastered mix WAV (full song)"
+    why: "Mike Senior's full REAPER mix is downloadable, so real settings can be studied"
+    status: pending
+    passes: 0
+
+  - order: 3
+    artist: Jokers, Jacks & Kings
+    song: "Sea Of Leaves"
+    style: indie rock
+    download: "excerpt, 22 tracks, 44.1 kHz, about 62 MB"
+    reference_mix: "excerpt preview MP3; unmastered mix WAV (full song, 3:11)"
+    why: "close to the target user's music; two mics per instrument; has an unmastered mix to compare with"
+    status: done
+    passes: 3
+    local_dir: /tmp/roughmix-practice/03 (deleted after the pass)
+    result: "exposed three tool flaws (per-mic balance, snare-bottom polarity, spread of several doubled parts), all fixed; low end within 0.9 dB of the engineer's mix at equal loudness"
+
+  - order: 4
+    artist: The Brew
+    song: "What I Want"
+    style: rock
+    download: "full, 37 tracks, about 627 MB"
+    why: "tests a large session"
+    status: pending
+    passes: 0
+
+  - order: 5
+    artist: Bobby Nobody
+    song: "Stitch Up"
+    style: indie pop/rock
+    download: "excerpt, 22 tracks, about 70 MB"
+    why: "final test"
+    status: held-out     # do not read its write-up or tune on it
+    passes: 0
