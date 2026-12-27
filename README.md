@@ -10,6 +10,12 @@ and revise without a DAW.
 Use the preview to judge the arrangement and catch recording problems
 before working with a mix engineer.
 
+## Examples
+
+[Compare three mixes](examples/README.md) at the same loudness. After cloning,
+open `examples/index.html` in your browser to switch between the unmixed
+stems and each rough mix as it plays.
+
 ## Installation
 
 On macOS or Linux, install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/).

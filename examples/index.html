@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Before &amp; after · roughmix</title>
+<style>
+* { box-sizing: border-box }
+:root { --ink:#1c2523; --gray:#59625e; --line:#d7dbd5; --paper:#f5f5ef }
+body { background:var(--paper); color:var(--ink); margin:0; font:16px/1.45 system-ui,sans-serif }
+main { width:min(910px,92vw); margin:0 auto; padding:32px 0 }
+header, footer, .row, .controls, .listen, .brand { display:flex; align-items:center; gap:14px }
+header, footer { justify-content:space-between }
+header { border-bottom:1px solid var(--line); padding-bottom:18px }
+.brand { gap:8px; font-size:21px; letter-spacing:-1px; font-weight:780 }
+small, footer, .listen { font-size:13px; color:var(--gray) }
+h1 { margin:26px 0 3px; font-size:clamp(36px,5vw,54px); line-height:1.14; letter-spacing:-.055em }
+p { margin:0 0 24px; color:var(--gray) }
+kbd, .time, .cue, .index { font:600 12px/1.3 ui-monospace,monospace }
+kbd { padding:2px 6px; background:white; color:var(--ink); border:1px solid var(--line); border-radius:5px; box-shadow:0 1px var(--line) }
+article { background:#fff; margin:14px 0; border:1px solid var(--line); border-radius:18px; padding:20px 24px 17px }
+article.active { border-color:var(--accent) }
+.art { width:52px; height:52px; flex-shrink:0; border-radius:9px; position:relative; overflow:hidden; background:var(--light) }
+.art:before { content:""; position:absolute; inset:0 }
+.city-dreams .art:before { background:repeating-linear-gradient(120deg,#f8be75 0 5px,#b94324 5px 8px); clip-path:polygon(0 72%,41% 7%,64% 46%,100% 0,100% 100%,0 100%) }
+.orion .art:before { background:repeating-radial-gradient(circle at 70% 35%,#3e459d 0 3px,#b9c8ff 3px 6px) }
+.web-crawler .art:before { background:repeating-conic-gradient(from 4deg at 33% 64%,#096753 0 8deg,#aaebac 8deg 16deg) }
+h2 { margin:0 0 1px; font-size:22px; letter-spacing:-.04em; line-height:1.2 }
+a { color:inherit; text-underline-offset:3px }
+a:hover { color:var(--ink) }
+button { appearance:none; font:inherit; color:inherit; background:none; cursor:pointer; border:0; padding:0 }
+:focus-visible { outline:3px solid #3461ce; outline-offset:3px }
+button:hover { filter:brightness(.92) }
+.switch { display:flex; gap:2px; padding:3px; background:#f1f2ef; border-radius:10px; margin-left:auto }
+.switch button { display:flex; align-items:center; gap:8px; border-radius:8px; padding:9px 15px; font-size:14px; font-weight:600; color:var(--gray) }
+.switch button[aria-pressed=true] { color:white; background:var(--ink) }
+.switch button:last-child[aria-pressed=true] { background:var(--accent) }
+.switch b { font:600 12px ui-monospace,monospace; border:1px solid currentColor; border-radius:4px; padding:1px 4px }
+.controls { margin:14px 0 12px }
+.play { display:grid; place-items:center; flex:0 0 43px; height:43px; color:#fff; border-radius:50%; background:var(--accent) }
+.play svg { width:20px; fill:currentColor }
+.play .pause, .playing .start { display:none }
+.playing .pause { display:block }
+.wave { flex:1; position:relative; height:48px; min-width:0 }
+.wave svg { width:100%; height:100%; display:block }
+.wave input { position:absolute; inset:0; opacity:0; width:100%; height:100%; margin:0; cursor:pointer }
+.wave:focus-within { outline:2px solid var(--accent); outline-offset:2px }
+.wave:after { content:""; position:absolute; inset:0 auto 0 var(--pos); width:2px; background:var(--accent); pointer-events:none }
+.time { color:var(--gray); white-space:nowrap }
+.time output { color:var(--ink) }
+.listen { gap:9px }
+.cue { background:var(--light); color:var(--accent); border-radius:5px; padding:4px 7px; white-space:nowrap }
+footer { flex-wrap:wrap; gap:6px; padding:8px 1px }
+#status { color:#ac3215; margin:0 }
+@media(max-width:640px) {
+ main { padding:18px 0 }
+ .row { flex-wrap:wrap; gap:10px }
+ h1 { margin-top:20px }
+ p { font-size:14px; margin-bottom:18px }
+ article { padding:16px }
+ .switch { width:100%; margin-top:2px }
+ .switch button { flex:1; justify-content:center; padding:9px 5px }
+ .controls { gap:10px; margin:9px 0 }
+ .listen { align-items:baseline }
+ .time { font-size:11px }
+ .art { width:45px; height:45px }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand"><svg aria-hidden="true" width="32" height="25" viewBox="0 0 32 25" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M3 11v4m6-9v13m7-17v21m7-16v10m6-7v5"/></svg>roughmix</div>
+  <small>3 tracks · Matched at −20 LUFS</small>
+</header>
+<h1>Before &amp; after</h1>
+<p>Press play, then switch between <kbd>A</kbd> unmixed and <kbd>B</kbd> mixed without losing your place.</p>
+<div role="status" id="status"></div>
+<div id="tracks"></div>
+<noscript>Enable JavaScript to compare the mixes, or open the MP3s in each track folder.</noscript>
+<footer><span>Stems by <a href="https://freesound.org/people/deadrobotmusic/packs/">deadrobotmusic</a> · <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a></span>
+<span>44.1 kHz stereo · <a href="https://github.com/nrocketmann/MMMmmm/tree/main/examples">Notes &amp; individual stems ↗</a></span></footer>
+</main>
+<script>
+const tracks = [
+  {slug:'city-dreams', title:'City Dreams', stems:8, pack:39036, bpm:100, duration:19.2, cue:9,
+   color:'#ad3d1e', light:'#ffeadc', note:'Hear the electric piano answer the guitar across the stereo field.', bars:'xrijjvrkiihkhhihghhhhhhhgghvsghhhkhghhiiiihgwqqqhhiggghkhghghghghghghhhvtfhghkhorkihiiheyslkivrkjihlhghhghhhhghhhhhvshhhgkhghhiiiihgwqrqhhhhihhlihhghgighfhfhghvtfhfgkhorkiiiihc'},
+  {slug:'orion', title:'Orion', stems:11, pack:34410, bpm:144, duration:60, cue:4,
+   color:'#4549a2', light:'#eaecff', note:'Follow the plucked guitar underneath the sustained synth chords.', bars:'xfd9ccsgboqbduejuecqlbfbcqodbqkdcydvkndyidadfvhvjvcdspdcfdsmcftimlkgqmdevetnfgb9888979999886687a98786666677665855556564464444433344443333222222111111111111111111111111111111111'},
+  {slug:'web-crawler', title:'Web Crawler', stems:9, pack:34406, bpm:174, duration:41.37931, cue:6,
+   color:'#07634e', light:'#d9f5e6', note:'Listen for the rising synth, then the bass and kick at the drop.', bars:'9988999abaaa9ca9b99d99cabc9dbadbbdcbdccdcddcdbeugksmkrhiwkqkijvhthljwewhikwbvigjwgwlimtbvhkrpmsgktknpiixhsjjkvhuikkygwhikwcvifkvgwjmsseuhktof75332111111111111111111111111111111'}
+];
+const clock = seconds => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
+let active;
+const statusLine = document.querySelector('#status');
+
+for (const song of tracks) {
+  const card = document.createElement('article');
+  card.className = song.slug;
+  card.style.cssText = `--accent:${song.color};--light:${song.light};--pos:0%`;
+  const bars = Array.from(song.bars, (v,i) => {
+    const h = Math.max(1,parseInt(v,36));
+    return `M${i*4+2} ${36-h}v${h*2}`;
+  }).join('');
+  card.innerHTML = `
+    <div class="row">
+      <div class="art" aria-hidden="true"></div>
+      <div><h2>${song.title}</h2><small>${song.bpm} BPM · <a href="https://freesound.org/people/deadrobotmusic/packs/${song.pack}/">${song.stems} stems ↗</a></small></div>
+      <div class="switch" role="group" aria-label="${song.title} version">
+        <button aria-pressed="true"><b>A</b> Unmixed</button>
+        <button aria-pressed="false"><b>B</b> Mixed</button>
+      </div>
+    </div>
+    <div class="controls">
+      <button class="play" aria-label="Play ${song.title}">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path class="start" d="M5 2 18 10 5 18Z"/><path class="pause" d="M4 3h4v14H4zm8 0h4v14h-4z"/></svg>
+      </button>
+      <div class="wave">
+        <svg viewBox="0 0 ${4*song.bars.length} 72" preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="${song.slug}"><stop offset="0" stop-color="${song.color}"/><stop offset="0" stop-color="#bfc7c4"/></linearGradient></defs>
+          <path stroke="url(#${song.slug})" stroke-width="2.6" d="${bars}"/>
+        </svg>
+        <input type="range" min="0" max="${song.duration}" value="0" step="0.01" aria-label="Seek ${song.title}">
+      </div>
+      <span class="time"><output>0:00</output> / ${clock(song.duration)}</span>
+    </div>
+    <div class="listen"><button class="cue" aria-label="Play ${song.title} from ${song.cue} seconds">▶ ${clock(song.cue)}</button>${song.note}</div>`;
+  document.querySelector('#tracks').append(card);
+
+  // Both elements run together, including when opened directly from disk.
+  const files = ['unmixed','mixed'].map(version => new Audio(`${song.slug}/${version}.mp3`));
+  const play = card.querySelector('.play');
+  const buttons = card.querySelectorAll('.switch button');
+  const slider = card.querySelector('input');
+  const time = card.querySelector('output');
+  const stops = card.querySelectorAll('stop');
+  let selected = 0, running = false, token = 0;
+  files[1].muted = true;
+  function show(t) {
+    const percent = Math.min(100,100 * t / song.duration) + '%';
+    card.style.setProperty('--pos',percent);
+    stops.forEach(stop => stop.setAttribute('offset',percent));
+    slider.value = t;
+    slider.setAttribute('aria-valuetext',clock(t));
+    time.value = clock(t);
+  }
+  function seek(t) {
+    for (const audio of files) audio.currentTime = t;
+    show(t);
+  }
+  function choose(i) {
+    focusCard();
+    const current = files[selected], next = files[i];
+    if (Math.abs(current.currentTime - next.currentTime) > .035) next.currentTime = current.currentTime;
+    current.muted = true;
+    next.muted = false;
+    selected = i;
+    buttons.forEach((button,n) => button.setAttribute('aria-pressed',n === i));
+  }
+  function pause() {
+    token++;
+    running = false;
+    files.forEach(a => a.pause());
+    card.classList.remove('playing');
+    play.setAttribute('aria-label','Play '+song.title);
+  }
+  function focusCard() {
+    if (active === player) return;
+    active?.pause();
+    active?.card.classList.remove('active');
+    active = player;
+    card.classList.add('active');
+  }
+  async function start() {
+    focusCard();
+    if (running) return;
+    if (files[selected].ended || files[selected].currentTime >= song.duration) seek(0);
+    const request = ++token;
+    running = true;
+    statusLine.textContent = '';
+    card.classList.add('playing');
+    play.setAttribute('aria-label','Pause '+song.title);
+    try {
+      await Promise.all(files.map(a => a.play()));
+      function tick() {
+        if (request !== token) return;
+        const master = files[selected], other = files[1-selected];
+        if (!other.seeking && !master.seeking && Math.abs(master.currentTime-other.currentTime) > .055) {
+          other.currentTime = master.currentTime;
+        }
+        show(master.currentTime);
+        requestAnimationFrame(tick);
+      }
+      tick();
+    } catch {
+      if (request !== token) return;
+      pause();
+      statusLine.textContent = 'Could not play '+song.title+'. Keep both MP3s in the '+song.slug+' folder beside this page.';
+    }
+  }
+  const player = {card, pause, choose, toggle: () => running ? pause() : start()};
+  if (!active) active = player;
+  play.onclick = () => { focusCard(); card.classList.add('active'); player.toggle(); };
+  slider.oninput = () => { focusCard(); seek(+slider.value); };
+  buttons.forEach((button,i) => button.onclick = () => choose(i));
+  card.querySelector('.cue').onclick = () => { focusCard(); seek(song.cue); start(); };
+  files.forEach((a,i) => a.onended = () => { if (i === selected) { pause(); seek(0); } });
+}
+document.addEventListener('keydown',event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+  const key = event.key.toLowerCase();
+  if (key === 'a' || key === 'b') active.choose(key === 'b' ? 1 : 0);
+  if (key === ' ' && !event.target.closest('button,a,input')) {
+    event.preventDefault();
+    active.toggle();
+  }
+});
+</script>
+</body>
+</html>

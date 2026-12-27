@@ -16,8 +16,8 @@ dist/
 .env.local
 .env.*.local
 
-# Audio never belongs in this repository: not the practice library (educational
-# use only), not anyone's stems, not renders. The tests synthesise what they need.
+# Keep recordings and mix outputs private. Only the reviewed CC0 demos below
+# belong in Git. The tests synthesise their own material.
 *.wav
 *.aif
 *.aiff
@@ -31,6 +31,12 @@ dist/
 *.logicx
 *.band
 *.caf
+!/examples/city-dreams/unmixed.mp3
+!/examples/city-dreams/mixed.mp3
+!/examples/orion/unmixed.mp3
+!/examples/orion/mixed.mp3
+!/examples/web-crawler/unmixed.mp3
+!/examples/web-crawler/mixed.mp3
 
 # Song folders created by running roughmix inside the checkout
 song/
