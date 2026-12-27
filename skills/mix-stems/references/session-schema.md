@@ -14,7 +14,7 @@ for automation, clips, new buses and the limiter, then run
 roughmix session set song --track lead-vox --gain-db -2 --relative --reason "vocal sits above the band, says the user"
 roughmix session set song --track mystery-thing --instrument tom --starting-point --reason "the user says it is a floor tom"
 roughmix session set song --track snare-top --delay-ms 0 --reason "undo the alignment at the user's request"
-roughmix session set song --track bass --shift-ms 31324.3 --reason "its file is 32 s shorter than the other stems; it starts 31.324 s into the song (inspect)"
+roughmix session set song --track bass --shift-ms 5000 --reason "Confirmed region starts 5 s into the song"
 roughmix session set song --bus-gain reverb=-10 --reason "too wet, says the user"
 ```
 

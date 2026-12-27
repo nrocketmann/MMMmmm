@@ -125,69 +125,22 @@ largest remaining differences and the decision on each:
 What did **not** need a change: the low end. Sub, bass and low mids sit within
 0.9 dB of the engineer's mix, in both projects.
 
-## 2026-12-23: a fresh agent on a real Logic session
+## 2026-12-23 — Multi-mic drum checks
 
-A second cold test, this time on a session of the owner's own (ten tracks
-exported from Logic Pro: a kit with an inside mic, a stereo overhead pair and
-a room mic, toms, bass, one guitar, one vocal named after the singer, and a
-triggered sub tone under the kick). A fresh agent was given the repository
-and the stems and nothing else: 50 tool calls, about 17 minutes, the whole
-workflow through export and report, stems and repository untouched. It
-labelled the vocal from its sound and said so, kept the kit's polarity and
-alignment decisions for measurement, tried a bass limiter and reverted it
-when the loudness-matched comparison showed nothing, and lowered the target
-loudness when the master limiter worked hard. Every item below is its
-finding, or what checking its mix turned up.
-
-- **Tool: a track that arrives late could not be moved earlier.** The
-  triggered sub tone sat a constant 7.3 ms behind the kick mic (the
-  trigger's latency; 53 Hz, almost nothing else in it). `--align-to` can
-  only delay, so the agent left the pair apart, reasoning that "uncorrelated
-  means no cancellation". Measured on the hits: as recorded the pair's low
-  end summed to 0.98 times the two tracks' energy apart, 1.42 times aligned,
-  and the sub's energy moved from 10-20 ms after the attack into the first
-  10 ms. `session set --advance-ms` now plays a track earlier (its delay
-  first, then the start of its clips), `phase` names a triggered layer
-  (`Kick Sub`, `Snare Sample`, `Kick Trig`) in `actions[]` and gives the
-  number, and `phase.md` says which of a pair to move.
-- **Tool: a limiter insert turned a mono track into a stereo pair.** The
-  agent read that the bass had got 2.97 dB louder with no makeup gain, and
-  could not explain it; the loudness meter sums a pair's channels. A mono
-  track now stays mono through a limiter (and keeps its pan).
-- **Tool: the overheads file carried a stale warning.** `OH(4)` was
-  correctly settled on as overheads over the folder, but the note from its
-  first reading ("named as hi-hat but only 8% of its energy ...") stayed in
-  the answer, in `inspect` and in the report. The sound is now judged again
-  after the folder decision, `inspect` makes the same decision, and
-  `inspect --session` uses the session's labels so the two files agree
-  after a relabel.
-- **Knowledge: `limiter_working_hard` had no rule behind it.** The
-  documentation sends the agent to the rule book for every flag. Added
-  `master-limiter-headroom` (ours): lower the target loudness until the
-  limiter only catches peaks, or deal with the tracks whose peaks stick out.
-- **Skill: `session set` was documented with eight of its twenty options**,
-  including the one the agent needed (`--target-lufs`); the report said
-  "starting points marked as internal defaults, not published advice:
-  reference" and "11 aligned WAVs" without saying the eleventh is the
-  rendered reverb return; `doctor` claimed Logic imports DAWproject, which
-  it does not (Apple: File > Import > AAF, with Enable Complete Features on).
-  All corrected.
-- **The correction to the agent's mix.** With the sub advanced onto the
-  kick, the hits peak higher and the master limiter worked harder (6.5 dB at
-  the agent's target). Lowering the target to -19.5 LUFS, as the new rule
-  says, cleared the flag (5.1 dB on the loudest hit, 0.05 dB on average) and
-  left the sub tone 1.2 dB up on the agent's mix with every other band
-  within 0.2 dB. Lowering the kick faders instead gave the gained low end
-  back. The agent's own deliverable is kept beside the corrected one.
-- **Left as found:** `phase` takes two to three minutes on a six-minute
-  session (now said in `phase.md`), and trailing silence is not reported by
-  `inspect`.
-
-What this session says about the starting points: nothing needed tuning.
-The open question it raises is the kick mic's own content below 40 Hz, which
-the aligned hits push into the limiter; the kick high-pass starting point
-is 30 Hz, and whether 40-45 Hz serves a triggered sub better is a matter for
-the next pass with ears.
+- **Late triggers.** A delayed kick layer weakened the attack. The phase
+  report now suggests an advance when it detects a late trigger. Compare
+  the sum first. `--advance-ms` consumes existing track delay before
+  skipping audio at the start of each clip.
+- **Mono limiters.** A limiter turned mono into stereo and raised measured
+  loudness by about 3 dB. The output now keeps its original channel count.
+- **Overhead identification.** A warning from the initial filename guess
+  survived a later correction. Inspection now uses the final folder labels
+  and respects edits supplied with `--session`.
+- **Headroom.** Aligning the kick layers raised the peaks and increased
+  limiting. The `master-limiter-headroom` rule explains when to lower the
+  loudness target to preserve the transient.
+- **Handoff.** The skill now documents session controls, the report counts
+  rendered returns separately, and `doctor` lists AAF for Logic Pro.
 
 ## 2026-12-23: a code review
 
@@ -198,7 +151,7 @@ Read against the code rather than a mix; each fix has a test in
   24, a -3 dB cut was -6, and a compressor ran into itself. The stems and the
   DAW exports had each effect once, so they never matched `mix.wav`. **Every
   comparison above was made with this bug**, so the band figures for projects
-  1 and 3 and the limiter figures for the Logic session need another pass
+  1 and 3 need another pass
   before a starting point is judged by them.
 - **Exports:** a return's fader was both rendered in and live, a stem scaled
   down to fit 24 bits had its fader lowered instead of raised, and a group
@@ -212,81 +165,32 @@ Read against the code rather than a mix; each fix has a test in
 - **Skill:** "vocals buried" said to turn the vocal down. `SKILL.md` is now
   one loop, and `AGENTS.md` points to it instead of repeating it.
 
-## 2026-12-26: three of the owner's songs, exported from Logic
+## 2026-12-24 — Positioning a region bounce
 
-What Logic's default "All Tracks as Audio Files" export did to `session
-init`, before any mixing. Each fix has a test in `tests/test_review_findings.py`.
+A region exported separately from the rest of a session started too early.
+File length revealed the mismatch. Attack timing and pitch together located
+the region. Level envelopes alone gave a late estimate because notes swell
+after the attack.
 
-- **Trimmed tails read as unknown starts.** Logic cuts the silence at the end,
-  so almost every file has its own length. One song got 14 questions about
-  where its stems start. Lengths now count only when at least half the files
-  share one; otherwise nothing is searched or moved, and `notes[]` says so.
-- **The placement search crashed** on the other two songs: its buffer was
-  smaller than the range of lags it searched.
-- **The project's name is glued onto every file name** (`Bassmysong`), so few
-  instruments were recognised. An ending that every file shares is dropped.
-- **Gain automation replaced the fader instead of riding on it**, against
-  `session-schema.md`, so `--gain-db` did nothing on an automated track. One
-  song's agent worked around it by writing its points as absolute levels,
-  another by using clip gains. The points now add to `gain_db`, in the mix and
-  in the exports. The first song's ten automated tracks were converted, and its
-  mix renders sample for sample as before.
+- `session init` can place a different-length stem when the evidence agrees.
+  `inspect` reports the estimated offset. `session set --shift-ms` moves
+  the clip without losing the beginning of the recording.
+- Repeated drum patterns can match at several offsets. A full-length
+  recording with a possible timing discrepancy now prompts a question.
+  A printed delay can look like an accidental offset.
+- `tests/test_placement.py` exercises the search with synthetic stems.
 
-Still open, and what would close it:
+## 2026-12-26 — Logic track exports
 
-| Open | Closed by |
-|---|---|
-| No DAW has opened an export | the three-tone test from `scripts/export_test.py`, opened in Logic (AAF), REAPER and one DAWproject host |
-| Thresholds marked "ours" in `rules.yaml` are uncalibrated | projects 2 and 4, compared with their published mixes |
-| Whether a rough mix should carry a presence lift by default | a source with a reference-free tonal target, or the owner's decision; until then the report names the gap |
-| The practice loop ran with the building agent, not a fresh one, on project 3 | a cold test on project 2 or 4 |
-| The kick high-pass starting point (30 Hz) against a triggered sub layer | a pass with ears on a session that has one |
+Regression tests are in `tests/test_review_findings.py`.
 
-## 2026-12-24: the trick in the Logic session
-
-The owner then said what the fresh agent and the check had both missed: the
-bass in that session did not start with the rest. They asked whether an
-agent could know that from code. It can, and the loudest signal had been in
-the file table all along.
-
-- **What it was.** The bass file is 345.831 s; every other stem is
-  377.983 s. It had been bounced as a region, so the file does not say
-  where it starts, and `session init` started it at 0 like the rest: the
-  bass played 31 s early for the whole song. Neither agent compared the
-  lengths; the report printed the duration and nothing read it.
-- **Where it belongs: 31.324 s in (about 35 ms either way).** Four
-  measurements agree: the bass's attacks against the attacks of the other
-  nine stems (correlation 0.25 at that placement, 0.07 for the best match
-  anywhere else), its pitch against the guitar and the vocal (0.21 against
-  0.13), and, directly, its note attacks against the drum hits (70% within
-  30 ms of a hit there; 17% at 50 ms later, against 10% by chance). Two
-  hand measurements came out wrong first: comparing level envelopes gave
-  31.38 s, because a bass note swells after the hit it belongs to. The
-  attacks are what to trust.
-- **Tool: the lengths are compared, and a file of another length is
-  placed.** `analyze/placement.py`. `session init` starts the clip where
-  attacks and pitch agree and asks when they do not; `inspect` flags
-  `length_differs` and `start_found`; `session set --shift-ms` moves a
-  track on the timeline. A file of the right length that sounds moved is a
-  question, never a move: a track printed with a delay looks the same.
-  Fourteen tests in `tests/test_placement.py`, on a synthetic song that
-  changes every bar.
-- **What the synthetic song taught before it passed.** A snare on every 2
-  and 4 and a kick on a sixteenth grid match the song about equally well at
-  many offsets, and the first version asked where each of them started. A
-  file of the right length is now only reported when both measures are
-  sure. On grid-locked music the harmony's best lag is a beat out as often
-  as not: a trusted harmony match now chooses between the attack matches
-  the attacks cannot separate, and the window in which the two must agree
-  is the width of the harmony peak.
-- **The correction.** The delivered mix with the bass started at 31.324 s:
-  the limiter works 4.3 dB at most instead of 5.1, loudness range 16.9 LU
-  instead of 12.9 (the first 31 s have no bass now, because the file has
-  none), no check flags. The earlier version is kept beside it; the fresh
-  agent's deliverable is as it was delivered.
-- **Left as found:** the bass has no audio for the first 31.3 s of the
-  stems' range. Whether it enters there or the trick took the front of the
-  file away, only the owner knows; a bounce over the whole range settles it.
+- **Trimmed tails.** When fewer than half of the files share a length,
+  the tool keeps their common start and reports why it skipped placement.
+- **Placement search.** The search buffer now covers the full range of lags.
+- **Instrument labels.** A shared suffix on every filename can hide the
+  instrument name. The labeler strips that suffix before matching.
+- **Level rides.** Automation now adds to each track fader in both the mix
+  and the export, so a fader change also moves the automated sections.
 
 ## 2026-12-27 — Two fresh agents on the same synthetic mix
 
@@ -306,3 +210,13 @@ were asked to keep the guitar audible throughout and preserve timing.
 - A small loudness range alone led the checker to claim heavy compression.
   It now reports the measurement and leaves the cause open. Reports also
   omit DAW handoff instructions when no session was exported.
+
+## Open questions
+
+| Open | Closed by |
+|---|---|
+| No DAW has opened an export | the three-tone test from `scripts/export_test.py`, opened in Logic (AAF), REAPER and one DAWproject host |
+| Thresholds marked "ours" in `rules.yaml` are uncalibrated | projects 2 and 4, compared with their published mixes |
+| Whether a rough mix should carry a presence lift by default | a source with a reference-free tonal target, or a documented listening test; until then the report names the gap |
+| The practice loop ran with the building agent, not a fresh one, on project 3 | a cold test on project 2 or 4 |
+| The kick high-pass starting point (30 Hz) against a triggered sub layer | a pass with ears on a session that has one |

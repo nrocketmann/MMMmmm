@@ -12,6 +12,9 @@ dist/
 .DS_Store
 .idea/
 .vscode/
+.env
+.env.local
+.env.*.local
 
 # Audio never belongs in this repository: not the practice library (educational
 # use only), not anyone's stems, not renders. The tests synthesise what they need.
@@ -25,12 +28,26 @@ dist/
 *.aaf
 *.dawproject
 *.RPP
+*.logicx
+*.band
+*.caf
 
 # Song folders created by running roughmix inside the checkout
 song/
 stems/
 stems_processed/
 daw/
+
+# Generated session files can include absolute paths and recording notes.
+session.json
+inspect.json
+phase.json
+phase-before.json
+check.json
+render.json
+report.md
+**/plots/check/
+**/plots/inspect/
 
 # Local research cache (raw source pages are never committed: only notes with links are)
 .cache/

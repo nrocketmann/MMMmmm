@@ -88,7 +88,7 @@ are marked separately.
 
 ## Status
 
-Working, tested on macOS (Apple Silicon) with Python 3.13. The audio chain is
+Tested on macOS with Python 3.13 and Linux with Python 3.12 and 3.13. The audio chain is
 covered by tests against plain sums, and the DAW exports are validated
 against their schemas and read back with independent parsers (AAF also
 through OpenTimelineIO, REAPER through its own parser). **No export has been

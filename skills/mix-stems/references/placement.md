@@ -36,7 +36,7 @@ Choose the appropriate operation. These are alternative examples for an
 unedited file starting at zero.
 
 ```bash
-roughmix session set song --track bass --shift-ms 31324.3 --reason "Confirmed region starts 31.324 s into the song"
+roughmix session set song --track bass --shift-ms 5000 --reason "Confirmed region starts 5 s into the song"
 roughmix session set song --track bass --advance-ms 1010.7 --reason "First 1.011 s precedes project zero"
 ```
 
