@@ -1,174 +1,119 @@
 ---
 name: mix-stems
-description: Turn a folder of raw stems or multitracks into a rough mix (mix.wav), a measured check of that mix, and DAW session files (AAF, DAWproject, REAPER) using the `roughmix` toolkit. Use whenever the user has stems, multitracks, a recording-session folder, individual instrument tracks, or asks for a rough mix, a quick mix, a demo mix, a mix to check a song, phase or polarity checks on drum mics, gating or cleanup of stems, or session files for an engineer - even when they only say "mix these", "can you mix my song" or "make these stems sound decent".
+description: Use roughmix to make or revise a rough mix from stems or multitracks, check placement and microphone phase, clean up recordings, or prepare a DAW session.
 ---
 
-# Mix stems into a rough mix
+# Mix stems with roughmix
 
-A rough mix lets a musician hear the arrangement, the performance and the
-recording problems, and try ideas alone, before paying an engineer. It does not
-replace one; say so once, at the end.
+Run commands from the repository. `roughmix` below means `uv run roughmix`.
+Run `uv sync` for setup and check that `roughmix doctor` returns `"ok": true`.
+Commands print JSON. Check `ok` and read `error` on failure.
 
-You cannot listen. Measure, make one change, measure again, and let the user
-judge by ear. The loop that matters is: **they hear a mix, they say what is
-wrong, you fix that and hand back the next one.** Get a first mix to them
-quickly.
+Keep the stems read-only. Use a separate song folder outside the stems
+folder. For revisions, open the existing `session.json`. Initializing again
+with `--force` overwrites the mix decisions. Get permission before sending
+any audio elsewhere.
 
-`roughmix` means `uv run roughmix` from the repository folder. Every command
-prints one JSON object; an error is `{"ok": false, "error": {...}}` with exit
-code 1. The stems are never modified: every decision lives in `session.json`,
-in a song folder **outside** the stems folder.
-
-## 1. First mix
+## Identify the material
 
 ```bash
-roughmix session init /path/to/stems --out song --tempo 120        # --tempo and --genre only if known
+roughmix session init /path/to/stems --out song
+```
+
+Supply `--tempo`, `--genre` and `--reference` only when known. Review
+`tracks[]` (instrument, confidence, evidence), `stereo_pairs`, `placed`,
+`warnings` and `questions` against the musician's notes.
+
+**Listen when audio input is available.** Audition active passages of
+representative stems, especially ambiguous tracks, and listen to the
+rendered mix. Verify observations with measurements. If you cannot hear
+the files, disclose that limitation and base your assessment on the
+measurements. Respect any requirement to stop if listening is unavailable.
+
+Correct labels before balancing. Substitute the actual track ID in this
+example and skip the relabeling step if the label is already correct.
+
+```bash
+roughmix session set song --track lead-vox --instrument lead_vocals --starting-point --reason "The musician identified the lead vocal"
 roughmix inspect /path/to/stems --session song --out song/inspect.json
-roughmix phase song --apply-polarity                               # only if an instrument has several mics
-roughmix check song                                                # renders mix.wav and mix.mp3, then measures them
 ```
 
-If something is missing on the machine, `roughmix doctor` says what.
+`--starting-point` recalculates the fader, replaces the high-pass filter
+and sends, and sets pan when the instrument has a pan default. Omit it
+to preserve those settings. Check that the defaults fit the recording,
+especially for a stem that contains multiple instruments.
 
-**`session init`** names each track from its file name or its sound, and sets
-a starting fader, high-pass, pan and reverb send per instrument. The mics of
-one instrument share its loudness; doubled parts are spread across the field.
-Read `tracks[]` (`instrument`, `confidence`, `evidence`), `warnings` and
-`questions`, and fix a wrong name before anything else, because the starting
-point depends on it:
+Read `summary.problems` in `inspect.json`. Report clipping, noise and broken
+files. Ask about unresolved starts or identities when they materially
+affect the mix. If asked to proceed, state your assumptions.
+
+- **Placement.** Different lengths can reflect trimmed tails. Respect
+  known project starts and verify any automatic moves. Read
+  [placement](references/placement.md) before changing offsets or
+  resolving uncertain starts.
+- **Multiple captures of one performance.** Before processing, read
+  [phase](references/phase.md) and run `roughmix phase song`. Review
+  `pairs[].actions` before applying polarity or alignment. Independent
+  performances need no mic alignment.
+- **Cleanup.** Read [editing](references/editing.md) before slicing.
+  Preview cuts with `--dry-run`. Keep related mics together. Preserve
+  performance timing unless the musician requests timing edits.
+
+## Balance and check
+
+**Evaluate the arrangement section by section.** A track can carry the
+melody in one passage and accompany another part in the next. Check those
+transitions in context. Use automation where a static balance fails and
+preserve intentional changes in dynamics. Whole-song loudness can hide
+a local imbalance. Compare the parts during the passage in question.
+
+Group related decisions in a first pass. Record reasons with `--reason`
+and on inserts. For automation, clips, routing or inserts, consult the
+[session schema](references/session-schema.md). Gain automation adds dB
+to the fader. Pan automation replaces the static pan.
 
 ```bash
-roughmix session set song --track mystery-thing --instrument tom --starting-point --reason "the user says it is a floor tom"
+roughmix session validate song
+roughmix check song
 ```
 
-**`inspect`** lists recording faults in `summary.problems`
-(`inspect-and-label-tracks-first`). Clipping, noise and broken files go in the
-report, not in a repair. Hum gets a `notch` insert. Count-ins, talk and rumble
-between takes are cut with `slice` (`references/editing.md`).
+`check` renders `mix.wav` and `mix.mp3`. Review `check.json` for errors,
+loudness, true peak, stereo balance and mono loss. Fix errors first.
+Other flags guide investigation. A deviation from a starting level can
+be intentional.
 
-**`phase`** comes before EQ: a flipped mic sounds like a missing low end. It
-flips only confident cases and re-measures. Read `applied.polarity_conflicts`
-and `pairs[].actions`, and `references/phase.md` before aligning anything with
-`--align-to` or `--advance-ms`.
+In `render.json`, compare tracks using `lufs_in_mix` after pan.
+`lufs_post_fader` is before pan. Check insert `level_change_db` so a
+volume change doesn't mask the effect of processing.
 
-**`check`** gives `flags[]`. Fix an `error` first (`silent_return`: an effect
-return gets a send but plays nothing). The others are things to listen for,
-not verdicts. Give the user the mix now, with the two or three things worth
-listening for.
-
-## 2. Change one thing
+For optional guidance, query the relevant rules and read their
+`measure`, `action` and `avoid_when` fields. Avoid loading the full YAML.
 
 ```bash
-roughmix session set song --track snare-top --gain-db -2 --relative --reason "too loud, says the user"
+roughmix rules kick bass --limit 3
+roughmix rules --id section-based-settings
+roughmix rules --starting-points kick,bass --limit 0
+```
+
+## Revise and hand over
+
+Isolate a change when diagnosing a problem or testing a specific revision.
+
+```bash
+roughmix session set song --track snare-top --gain-db -2 --relative --reason "The musician wants less snare"
 roughmix check song --previous song/mix.wav
 ```
 
-`check` reads the previous mix before it renders over it, and compares the two
-at equal loudness (`comparison.previous`). Do not run `render` in between. Keep
-the change if the number moved the way you meant; otherwise put it back and
-say so. Copy `mix.wav` first when the user wants both versions to choose from.
+`check --previous` reads the old mix before overwriting it and compares
+at equal loudness in `comparison.previous`. Don't run `render` in between.
+Copy the previous mix and session first if both versions are needed.
+Recheck the affected sections and listen again when possible.
 
-| The user says | Do |
-|---|---|
-| "snare too loud" | `--track snare-top --gain-db -2 --relative` (and `snare-bottom`) |
-| "vocals buried in the chorus" | `--track lead-vox --gain-db 2 --relative`, or gain automation in `session.json` for that section |
-| "guitars too wide" | `--pan` closer to centre on each of the pair |
-| "too much reverb" | `session set song --bus-gain reverb=-10`, or one track's `--send reverb=-24` |
-| "kick and bass clash" | `rules kick bass`, then EQ the one that does not own the band |
-| "make it louder" | `render.target_lufs` is a level for comparing versions; loudness is added at mastering |
+For a DAW handoff, read [export](references/export.md), run
+`roughmix export song` and review the export notes. State what the
+session omits and which formats have been verified.
 
-More of these are in `references/follow-ups.md`. Effects go in as JSON, each
-with a `reason` that names the measurement or the user's words:
-
-```bash
-roughmix session set song --track lead-vox \
-    --insert '{"type": "compressor", "threshold_db": -22, "ratio": 3, "attack_ms": 8, "release_ms": 80, "makeup_db": 4, "reason": "vocal swings 9 dB between phrases (inspect loudness_range_lu)"}'
-```
-
-What a session cannot express with a flag (automation, clips, new buses) is
-edited in `session.json` by hand: `references/session-schema.md`.
-
-When you do not know what to do, look it up instead of guessing:
-
-```bash
-roughmix rules snare bleed gate                                    # words, any order
-roughmix rules --applies-to vocals --confidence high
-roughmix rules --starting-points kick,snare_top,lead_vocals --limit 0
-```
-
-A rule gives `measure`, `action` and `avoid_when`. If you cannot take its
-measurement, treat it as background.
-
-## 3. Hand over
-
-```bash
-roughmix report song           # report.md: what was done and why, what is uncertain, what needs ears
-roughmix export song           # daw/: AAF, DAWproject, REAPER and aligned WAVs, when an engineer needs a session
-```
-
-Read `report.md` before you pass it on. Read `references/export.md` before you
-promise that a DAW opens anything: no export has been opened in one yet, and
-only the WAVs are certain.
-
-## Keep in mind
-
-- **One change, one measurement.**
-- **A compressor changes the level.** Read `inserts[].level_change_db` in
-  `render.json` and add `makeup_db`, or you are judging loudness.
-- **Cut before you boost, high-pass what does not need bass, keep the low end
-  centred.**
-- **Do not fix the performance.** Slicing cleans up; it does not move hits.
-  Quantising happens only when asked, and you say so. Drum mics are cut
-  together.
-- **Report numbers and what to listen for.** Never write that a mix "sounds
-  great".
-
-## Where the numbers are
-
-| Where | What to look at |
-|---|---|
-| `session init` | `tracks[]`, `warnings`, `questions`, `stereo_pairs`; the balance is in `session.json` (`gain_reason`, `pan_reason`) |
-| `inspect` | `summary.problems[]`, `summary.tempo_estimate_bpm`, `files[].level`, `.clipping.runs_s`, `.noise` |
-| `phase` | `pairs[]` (`verdict`, `delay_ms`, `confidence`, `polarity_ambiguous`, `actions`), `overhead_positions[]`, `applied` |
-| `slice` | `hits.count`, `hits.times_s`, `region_count`, `notes` |
-| `render.json` | `master`, `buses[]`, `tracks[]` (`lufs_post_fader`, `lufs_in_mix`, `band_levels_db`, `inserts[].gain_reduction_max_db`) |
-| `check` | `flags[]`, `balance.tracks[]` (`lufs_in_mix`, `delta_from_starting_point_db`), `spectrum.energy_shares`, `spectrum.band_owners`, `stereo`, `comparison` (`band_group_delta_db`, `largest_differences`) |
-| `export` | `versions.processed.notes[]` (what the session does not carry), `versions.*.tracks[]` |
-
-`lufs_in_mix` is measured after pan, so a centred mono track reads about 3 dB
-above its `lufs_post_fader`. Compare `lufs_in_mix` only with `lufs_in_mix`.
-
-## When to ask the user
-
-- A track you cannot identify.
-- Anything that needs ears, or where the sources disagree and the choice
-  changes the character of the song (`disagreements` in `rules.yaml`).
-- Before publishing or sending their material anywhere.
-- A "finished" or "release-ready" mix: explain what a rough mix is, and offer
-  the `edited` export for their engineer.
-
-## References
-
-Read the one you need, when you need it:
-
-| File | Read it when |
-|---|---|
-| `references/phase.md` | Any multi-miked instrument: polarity, alignment, overheads, mic and DI |
-| `references/editing.md` | Slicing, gating, silence removal, timing edits, quantising |
-| `references/balance.md` | Building order, equal-loudness start, vocal on top, sections, comparing versions |
-| `references/eq.md` | Band maps per instrument, high-pass points, cut-before-boost, notches, mono |
-| `references/dynamics.md` | Compressors, gates, parallel paths, transient shaping, makeup gain |
-| `references/space.md` | Reverbs and delays, sends, returns, width, panning |
-| `references/drums.md` | The kit: overheads, kick, snare, toms, hats, drum bus |
-| `references/bass.md` | Bass with the kick, low mid, dynamics by evenness |
-| `references/guitars.md` | Electric and acoustic guitars, doubles, width, harshness |
-| `references/vocals.md` | Lead and backing vocals, compression, riding, de-essing, space |
-| `references/keys.md` | Piano, organ, synths, pads under a vocal |
-| `references/genres.md` | What changes between pop, rock, singer-songwriter, hip-hop, electronic, jazz |
-| `references/evaluation.md` | The fifteen ways to judge a rough mix without ears, and their limits |
-| `references/export.md` | What each DAW file carries and does not, verified versus unverified |
-| `references/session-schema.md` | Every field of `session.json` and of each insert type |
-| `references/follow-ups.md` | Turning what the user says into one edit |
-| `knowledge/rules.yaml` | The full knowledge base: 111 rules, starting points, disagreements, sources |
-
-Look things up with `roughmix rules` rather than reading `rules.yaml` whole.
+Run `roughmix report song` and read `report.md`. Give the musician the
+mix paths, main decisions, uncertainties and a few timestamped listening
+cues. Include measured loudness and peaks. Explain that this rough mix
+is a preview for revision before a final engineering pass.

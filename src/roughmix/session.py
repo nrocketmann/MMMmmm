@@ -169,6 +169,34 @@ def advance_track(session: dict, track: dict, ms: float, reason: str | None = No
     return (f"advanced {ms:.3f} ms ({ms - left:.3f} ms of it from its delay, {left:.3f} ms skipped from the start of its clips)")
 
 
+def shift_track(session: dict, track: dict, ms: float, reason: str | None = None) -> str:
+    """Move ``track`` ``ms`` milliseconds later on the timeline (earlier, with a negative number).
+
+    For a file that does not start where the others do: a stem bounced as a region, a take
+    kept from another pass. Nothing is dropped and nothing is delayed; what changes is where
+    each clip starts. A clip cannot start before 0: to make a track earlier than that its
+    start has to go, which is ``advance_track``. Returns a line for the history.
+    """
+    if ms == 0:
+        raise SessionError(["shift needs a number of milliseconds other than 0"])
+    seconds = ms / 1000.0
+    clips = track.get("clips", [])
+    too_early = [f"clip {i} would start at {float(c.get('position', 0.0)) + seconds:.3f} s"
+                 for i, c in enumerate(clips) if float(c.get("position", 0.0)) + seconds < 0]
+    if too_early:
+        raise SessionError([f"{track['id']}: cannot shift {ms:.3f} ms: " + "; ".join(too_early)],
+                           [f"shift less, or drop the start of the clips instead with --advance-ms {-ms:.3f}"])
+    for c in clips:
+        c["position"] = round(float(c.get("position", 0.0)) + seconds, 6)
+    track["shift_ms"] = round(float(track.get("shift_ms", 0.0) or 0.0) + ms, 3)      # for the report; the clips carry the edit
+    if reason:
+        track["reason"] = reason
+    else:
+        track["reason"] = f"moved {ms:+.3f} ms on the timeline with `session set --shift-ms`: its file does not start where the others do"
+    first = min(float(c["position"]) for c in clips) if clips else 0.0
+    return f"moved {ms:+.3f} ms on the timeline (its clips now start at {first:.3f} s)"
+
+
 def add_history(session: dict, command: str, summary: str, **details) -> None:
     """Record an edit so report.md can say what was done, in order."""
     from datetime import datetime, timezone

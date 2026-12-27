@@ -11,11 +11,10 @@ uv sync                     # needs uv; Python 3.12 or newer
 uv run roughmix doctor      # must print "ok": true
 ```
 
-Then read `skills/mix-stems/SKILL.md` and follow it. It is the whole workflow,
-and it says which of its `references/` to open and when. To install it as a
-skill, copy or symlink `skills/mix-stems/` into your agent's skills folder.
-Look mixing rules up with `uv run roughmix rules <words>`; do not read
-`knowledge/rules.yaml` whole.
+Follow `skills/mix-stems/SKILL.md` and open its references as needed.
+To install it, copy or symlink `skills/mix-stems/` into your agent's skills
+folder. For optional guidance, use `uv run roughmix rules <words>`.
+Do not read `knowledge/rules.yaml` whole.
 
 The stems are read-only. Work in a song folder outside the stems folder.
 
@@ -31,6 +30,9 @@ The stems are read-only. Work in a song folder outside the stems folder.
   only, never audio).
 - `python scripts/export_test.py <dest>` builds a three-tone session for
   whoever can open a DAW to check the exports feature by feature.
+- `src/roughmix/analyze/placement.py` finds where a stem of another length
+  than the rest starts (attacks and pitch against the rest of the folder);
+  `tests/test_placement.py` builds the song it is measured on.
 - `python scripts/compare_published.py <song> <published mix>` compares a
   practice mix with the published mix of the same song at equal loudness
   (`practice/README.md`).

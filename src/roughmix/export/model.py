@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import audio, dsp, effects, session as S
-from ..render.engine import RenderResult, _ancestors, _panned, audibility, fader_curve, render_session
+from ..render.engine import RenderResult, _ancestors, _panned, audibility, fader_curve, fader_points, render_session
 
 VERSIONS = ("processed", "edited")
 
@@ -59,7 +59,7 @@ class XTrack:
     pan: float            # -1 .. 1
     mute: bool
     group: str | None     # parent group name (folder / submix), or None
-    gain_automation: list[tuple[float, float]] = field(default_factory=list)  # (time_s, dB)
+    gain_automation: list[tuple[float, float]] = field(default_factory=list)  # (time_s, dB), gain_db included: it replaces the fader
     pan_automation: list[tuple[float, float]] = field(default_factory=list)   # (time_s, -1..1)
     baked_sends: list[XSend] = field(default_factory=list)
 
@@ -196,7 +196,7 @@ def build_models(session: dict, base_dir: Path, out_root: Path, *, bit_depth: in
         for t in session["tracks"]:
             info = track_audio[t["id"]]
             comp = info["processed_gain_db"] if processed_version else info["edited_gain_db"]
-            auto = [(float(p[0]), float(p[1]) + comp) for p in ((t.get("automation") or {}).get("gain_db") or [])]
+            auto = [(time_s, round(db + comp, 6)) for time_s, db in fader_points(t)]
             pauto = [(float(p[0]), float(p[1])) for p in ((t.get("automation") or {}).get("pan") or [])]
             # A send feeds a return that plays its rendered wet signal, so it is baked and listed, never live.
             sends = [XSend(target=bus_name[s["bus"]], gain_db=float(s.get("gain_db", 0.0) or 0.0), pre=s.get("tap", "post") == "pre")

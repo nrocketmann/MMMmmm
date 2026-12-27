@@ -24,7 +24,7 @@ dependencies = [
   "librosa>=1.0.1,<2",
   # AAF writing. Pure Python; pinned because the project is lightly maintained.
   "pyaaf2==1.7.1",
-  # PNG plots: the agent cannot hear, so plots are its second opinion.
+  # Inspection and mix-check plots.
   "matplotlib>=3.8",
   # knowledge/rules.yaml
   "pyyaml>=6",

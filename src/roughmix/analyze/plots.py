@@ -1,4 +1,4 @@
-"""PNG plots. The agent cannot hear, so these are its second opinion.
+"""PNG plots for inspecting stems and rendered mixes.
 
 Every function writes one PNG and returns its path. Images are kept modest in
 size (about 1600 px wide) so they are cheap to open and look at.

@@ -2,7 +2,8 @@
 
 The output is one JSON object per run. For every file it reports format, length,
 silence, clipping, DC offset, noise floor, hum, loudness, spectrum, onsets,
-tempo and the likely instrument, plus a list of flags. Flags are the things a
+tempo and the likely instrument, plus a list of flags. Over the folder it
+places files that do not start where the others do (`analyze.placement`). Flags are the things a
 mixing engineer would tell the artist about the recordings: clipped takes,
 noisy tracks, hum, lossy files, mislabelled instruments.
 """
@@ -26,9 +27,9 @@ HUM_FUNDAMENTALS_HZ = (50.0, 60.0)
 def _settle_folder_names(results: list[dict]) -> None:
     """Decide over the folder what an ambiguous name means (as `session init` does), then re-judge the sound."""
     items = []
-    for r in results:
+    for r, stem in zip(results, identify.without_shared_ending([Path(r["file"]).stem for r in results])):
         inst = r["instrument"]
-        items.append((Path(r["file"]).stem, identify.Identification(inst["id"], inst["confidence"], list(inst.get("evidence") or []),
+        items.append((stem, identify.Identification(inst["id"], inst["confidence"], list(inst.get("evidence") or []),
                                                                    list(inst.get("qualifiers") or []))))
     identify.settle_folder(items, [r.get("_features") or {} for r in results])
     for r, (_, ident) in zip(results, items):
@@ -45,6 +46,51 @@ def _settle_folder_names(results: list[dict]) -> None:
                 r["flags"].append({"level": "warn", "code": "name_audio_mismatch", "message": e})
         if ident.instrument == "unknown":
             r["flags"].append({"level": "question", "code": "unknown_instrument", "message": "could not tell what this is from the name or the audio."})
+
+
+def _place_files(results: list[dict]) -> None:
+    """Find files that do not start where the others do, and say what to do about each."""
+    from . import placement
+
+    entries = []
+    for r in results:
+        group = INSTRUMENTS[r["instrument"]["id"]].group if r["instrument"]["id"] in INSTRUMENTS else "other"
+        entries.append({"name": r["path"], "path": r["path"], "duration_s": r["duration_s"], "pitched": group != "drums",
+                        "envelope": r["onsets"].get("_envelope")})
+    common, _ = placement.common_length([e["duration_s"] for e in entries])
+    for r, found in zip(results, placement.analyse_folder(entries)):
+        if not found:
+            continue
+        r["start"] = found
+        d = found.get("length_diff_s", 0.0)
+        if abs(d) > placement.LENGTH_TOLERANCE_S:
+            how = "shorter" if d < 0 else "longer"
+            r["flags"].append({"level": "warn", "code": "length_differs", "message": (
+                f"{r['file']} is {abs(d):.3f} s {how} than the other stems ({r['duration_s']:.3f} s against {common:.3f} s): it was not bounced "
+                f"over the same range, so the file does not say where in the song it starts. Placed at 0 like the rest, it plays at the wrong point."),
+                "length_diff_s": d})
+        offset = found.get("offset_ms")
+        do, options = placement.action_for(offset)
+        if found["confidence"] in ("high", "medium") and offset is not None:
+            if abs(offset) < 1.0:
+                level, code = "info", "start_confirmed"
+                message = f"{r['file']} is where the other stems start: {found['note']}."
+            elif found.get("full_length"):
+                level, code = "question", "start_uncertain"
+                message = (f"{found['note'][0].upper()}{found['note'][1:]}. It has the length of the other stems, so it may be a track "
+                           f"printed with a delay on purpose as easily as a region that was moved: ask before moving it. If it was moved, {do} "
+                           f"with `session set --track <track> {options}`.")
+            else:
+                level = "warn" if found["confidence"] == "high" else "question"
+                code = "start_found" if found["confidence"] == "high" else "start_uncertain"
+                message = (f"{found['note'][0].upper()}{found['note'][1:]}. To line it up, {do}: "
+                           f"`session set --track <track> {options} --reason \"found by inspect\"`.")
+            r["flags"].append({"level": level, "code": code, "message": message, "confidence": found["confidence"],
+                               "offset_ms": offset, "options": options})
+        elif found["confidence"] != "unknown" or abs(d) > placement.LENGTH_TOLERANCE_S:
+            r["flags"].append({"level": "question", "code": "start_unknown", "message": (
+                f"{r['file']}: {found['note']}. Ask where it starts, or place it by ear and say so."), "confidence": found["confidence"],
+                "offset_ms": offset})
 
 
 def _hum(x: np.ndarray, sample_rate: int) -> dict:
@@ -118,6 +164,7 @@ def _onsets_and_tempo(x: np.ndarray, sample_rate: int) -> dict:
         "per_second": round(float(times.size / duration), 2) if duration else 0.0,
         "tempo_bpm": round(tempo, 1) if tempo else None,
         "times_s": [round(float(t), 3) for t in times[:400]],
+        "_envelope": oenv.astype(np.float32),      # internal: `placement` compares the starts of the files with it
     }
 
 
@@ -130,7 +177,7 @@ def inspect_file(path: str | os.PathLike, *, with_onsets: bool = True, spectrogr
 
 
 def inspect_audio(info: dict, x: np.ndarray, sr: int, *, path: Path | None = None, with_onsets: bool = True,
-                  spectrogram_to: str | os.PathLike | None = None, known_instrument: str | None = None) -> tuple[dict, np.ndarray, int]:
+                  spectrogram_to: str | os.PathLike | None = None, known_instrument: str | None = None, stem: str | None = None) -> tuple[dict, np.ndarray, int]:
     flags: list[dict] = []
 
     def flag(level: str, code: str, message: str, **extra) -> None:
@@ -146,7 +193,7 @@ def inspect_audio(info: dict, x: np.ndarray, sr: int, *, path: Path | None = Non
     dc = dsp.dc_offset(x)
     hum = _hum(x, sr)
     bands = dsp.band_levels_db(x, sr)
-    stem = Path(path).stem if path else Path(info.get("file", "audio")).stem
+    stem = stem or (Path(path).stem if path else Path(info.get("file", "audio")).stem)
     ident, feats = identify.identify(stem, x, sr, known=known_instrument)
 
     if clip["clipped_runs"] > 0:
@@ -236,25 +283,34 @@ def inspect_folder(folder: str | os.PathLike, *, recursive: bool = False, plots_
     band_rows: dict[str, np.ndarray] = {}
     plots_dir = Path(plots_dir) if plots_dir else None
     known = {Path(k): v for k, v in (known or {}).items()}
-    for i, f in enumerate(files):
+    names = identify.without_shared_ending([f.stem for f in files])
+    for i, (f, stem) in enumerate(zip(files, names)):
         if progress:
             progress(f"inspect {f.name}", i, len(files))
         info = audio.probe(f)
         x, sr = audio.load(f)
         spec_png = plots_dir / "inspect" / (f.stem + ".png") if plots_dir else None
-        res, x, sr = inspect_audio(info, x, sr, path=f, with_onsets=with_onsets, spectrogram_to=spec_png, known_instrument=known.get(f.resolve()))
+        res, x, sr = inspect_audio(info, x, sr, path=f, with_onsets=with_onsets, spectrogram_to=spec_png, known_instrument=known.get(f.resolve()), stem=stem)
         results.append(res)
         t, env = dsp.envelope_db(x, sr, 100.0, 100.0)
         levels.append((res["file"], t, env))
         band_rows[res["file"]] = np.asarray(res["spectrum"]["band_levels_db"])
         del x
     _settle_folder_names(results)
+    _place_files(results)
     rates = Counter(r["sample_rate"] for r in results)
     tempos = [r["onsets"]["tempo_bpm"] for r in results if r["onsets"]["tempo_bpm"] and r["onsets"]["per_second"] >= 0.5]
     tempo_est = float(np.median(tempos)) if tempos else None
     all_flags = [{"file": r["file"], **fl} for r in results for fl in r["flags"]]
     questions = [{"file": r["file"], "ask": f"What instrument is on {r['file']}?"}
                  for r in results if r["instrument"]["id"] == "unknown" or r["instrument"]["confidence"] in ("none", "low")]
+    for r in results:
+        for fl in r["flags"]:
+            if fl["code"] == "start_unknown":
+                questions.append({"file": r["file"], "ask": f"Where in the song does {r['file']} start? {fl['message']}"})
+            elif fl["code"] == "start_uncertain":
+                where = f"{fl['offset_ms'] / 1000:.2f} s later" if fl["offset_ms"] >= 0 else f"{-fl['offset_ms'] / 1000:.2f} s earlier"
+                questions.append({"file": r["file"], "ask": f"Does {r['file']} start where the other stems do, or {where}? {fl['message']}"})
     summary = {
         "folder": str(folder),
         "files": len(results),

@@ -214,7 +214,7 @@ def replay(summary: dict, version: str) -> tuple[np.ndarray, int]:
         g = np.full(x.shape[1], 10 ** ((t["gain_db"] + group_db) / 20))
         if t["gain_automation"]:
             pts = t["gain_automation"]
-            g = 10 ** (np.interp(np.arange(x.shape[1]) / sr, [p[0] for p in pts], [p[1] for p in pts]) / 20)
+            g = 10 ** ((np.interp(np.arange(x.shape[1]) / sr, [p[0] for p in pts], [p[1] for p in pts]) + group_db) / 20)
         x = x * g
         x = dsp.apply_pan(x.astype(np.float32), t["pan"], "0db").astype(np.float64)
         parts.append(x)

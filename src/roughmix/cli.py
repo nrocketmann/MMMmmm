@@ -229,6 +229,8 @@ def cmd_inspect(args) -> dict:
     elif target.is_dir():
         result = inspect_folder(target, recursive=args.recursive, plots_dir=args.plots, progress=verbose, known=_session_labels(args.session))
         result["target"] = str(target)
+        if args.session:
+            _reconcile_starts(result, args.session)
     else:
         raise CliError(f"not a file or a folder: {target}")
     for p in result.get("summary", {}).get("problems", []):
@@ -255,6 +257,44 @@ def _session_labels(session_path: str | None) -> dict | None:
                 if rel:
                     known[str((Path(base) / rel).resolve())] = t["instrument"]
     return known
+
+
+def _reconcile_starts(result: dict, session_path: str) -> None:
+    """With `inspect --session`: name the track a file belongs to, and do not call a start a problem the session already fixed."""
+    session, base = _load(session_path)
+    starts: dict[str, tuple[str, float, float]] = {}
+    for t in session.get("tracks", []):
+        for c in t.get("clips", []):
+            src = session.get("sources", {}).get(c.get("source"))
+            if not src:
+                continue
+            for rel in (src.get("paths") or [src.get("path")]):
+                if rel:
+                    starts[str((Path(base) / rel).resolve())] = (t["id"], float(c.get("position", 0.0)), float(t.get("advance_ms", 0.0) or 0.0))
+    for r in result.get("files", []):
+        known = starts.get(str(Path(r["path"]).resolve()))
+        placed = None
+        for fl in r.get("flags", []):
+            if fl.get("code") not in ("start_found", "start_uncertain", "start_unknown"):
+                continue
+            if known:
+                fl["message"] = fl["message"].replace("<track>", known[0])
+                offset = fl.get("offset_ms")
+                done = offset is not None and abs((known[1] * 1000.0 if offset >= 0 else -known[2]) - offset) < 20.0
+                if done and fl["code"] == "start_found":
+                    note = (r.get("start") or {}).get("note", "")
+                    fl.update(level="info", code="start_placed", message=(
+                        f"the session already starts {known[0]} at {known[1]:.3f} s. {note[:1].upper()}{note[1:]}"))
+                    placed = fl
+        for fl in r.get("flags", []):
+            if fl.get("code") == "length_differs" and placed is not None:
+                d = fl.get("length_diff_s", 0.0)
+                fl["message"] = (f"{r['file']} is {abs(d):.3f} s {'shorter' if d < 0 else 'longer'} than the other stems ({r['duration_s']:.3f} s): "
+                                 f"it was not bounced over the same range. The session starts it at {known[1]:.3f} s, where the rest of the song "
+                                 "says it belongs; ask for a bounce over the whole range next time.")
+    summary = result.get("summary") or {}
+    all_flags = [{"file": r["file"], **fl} for r in result.get("files", []) for fl in r.get("flags", [])]
+    summary["problems"] = [fl for fl in all_flags if fl["level"] in ("warn", "error")]
 
 
 def _file_problems(res: dict) -> list[str]:
@@ -544,7 +584,7 @@ def cmd_session_set(args) -> dict:
     changed: list[str] = []
     targets = [_track(session, t) for t in args.track] if args.track else []
     if (args.gain_db is not None or args.pan is not None or args.mute or args.unmute or args.polarity is not None
-            or args.delay_ms is not None or args.advance_ms is not None or args.insert or args.remove_insert or args.send or args.highpass is not None
+            or args.delay_ms is not None or args.advance_ms is not None or args.shift_ms is not None or args.insert or args.remove_insert or args.send or args.highpass is not None
             or args.solo is not None or args.instrument is not None or args.starting_point) and not targets:
         raise CliError("track options need --track", "example: roughmix session set session.json --track snare --gain-db -3")
     for t in targets:
@@ -604,6 +644,8 @@ def cmd_session_set(args) -> dict:
             changed.append(f"{tid}: delay {args.delay_ms:+.3f} ms")
         if args.advance_ms is not None:
             changed.append(f"{tid}: " + S.advance_track(session, t, float(args.advance_ms), args.reason))
+        if args.shift_ms is not None:
+            changed.append(f"{tid}: " + S.shift_track(session, t, float(args.shift_ms), args.reason))
         for spec in args.insert or []:
             ins = _parse_json(spec, "--insert")
             ins.setdefault("reason", args.reason or "set from the command line")
@@ -816,6 +858,8 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--advance-ms", type=float,
                     help="play the track this much earlier: uses up its delay first, then skips the start of its clips "
                          "(a triggered sub or sample layer that arrives late)")
+    st.add_argument("--shift-ms", type=float,
+                    help="move the track this many ms later on the timeline (earlier with a negative number): for a file that does not start where the other stems do")
     st.add_argument("--highpass", type=float, help="high-pass at this Hz (0 removes it)")
     st.add_argument("--insert", action="append", help='add an insert as JSON: \'{"type": "compressor", "threshold_db": -20, "ratio": 3, "reason": "..."}\'')
     st.add_argument("--remove-insert", action="append", help="remove inserts of this type")

@@ -212,6 +212,26 @@ Read against the code rather than a mix; each fix has a test in
 - **Skill:** "vocals buried" said to turn the vocal down. `SKILL.md` is now
   one loop, and `AGENTS.md` points to it instead of repeating it.
 
+## 2026-12-26: three of the owner's songs, exported from Logic
+
+What Logic's default "All Tracks as Audio Files" export did to `session
+init`, before any mixing. Each fix has a test in `tests/test_review_findings.py`.
+
+- **Trimmed tails read as unknown starts.** Logic cuts the silence at the end,
+  so almost every file has its own length. One song got 14 questions about
+  where its stems start. Lengths now count only when at least half the files
+  share one; otherwise nothing is searched or moved, and `notes[]` says so.
+- **The placement search crashed** on the other two songs: its buffer was
+  smaller than the range of lags it searched.
+- **The project's name is glued onto every file name** (`Bassmysong`), so few
+  instruments were recognised. An ending that every file shares is dropped.
+- **Gain automation replaced the fader instead of riding on it**, against
+  `session-schema.md`, so `--gain-db` did nothing on an automated track. One
+  song's agent worked around it by writing its points as absolute levels,
+  another by using clip gains. The points now add to `gain_db`, in the mix and
+  in the exports. The first song's ten automated tracks were converted, and its
+  mix renders sample for sample as before.
+
 Still open, and what would close it:
 
 | Open | Closed by |
@@ -221,3 +241,68 @@ Still open, and what would close it:
 | Whether a rough mix should carry a presence lift by default | a source with a reference-free tonal target, or the owner's decision; until then the report names the gap |
 | The practice loop ran with the building agent, not a fresh one, on project 3 | a cold test on project 2 or 4 |
 | The kick high-pass starting point (30 Hz) against a triggered sub layer | a pass with ears on a session that has one |
+
+## 2026-12-24: the trick in the Logic session
+
+The owner then said what the fresh agent and the check had both missed: the
+bass in that session did not start with the rest. They asked whether an
+agent could know that from code. It can, and the loudest signal had been in
+the file table all along.
+
+- **What it was.** The bass file is 345.831 s; every other stem is
+  377.983 s. It had been bounced as a region, so the file does not say
+  where it starts, and `session init` started it at 0 like the rest: the
+  bass played 31 s early for the whole song. Neither agent compared the
+  lengths; the report printed the duration and nothing read it.
+- **Where it belongs: 31.324 s in (about 35 ms either way).** Four
+  measurements agree: the bass's attacks against the attacks of the other
+  nine stems (correlation 0.25 at that placement, 0.07 for the best match
+  anywhere else), its pitch against the guitar and the vocal (0.21 against
+  0.13), and, directly, its note attacks against the drum hits (70% within
+  30 ms of a hit there; 17% at 50 ms later, against 10% by chance). Two
+  hand measurements came out wrong first: comparing level envelopes gave
+  31.38 s, because a bass note swells after the hit it belongs to. The
+  attacks are what to trust.
+- **Tool: the lengths are compared, and a file of another length is
+  placed.** `analyze/placement.py`. `session init` starts the clip where
+  attacks and pitch agree and asks when they do not; `inspect` flags
+  `length_differs` and `start_found`; `session set --shift-ms` moves a
+  track on the timeline. A file of the right length that sounds moved is a
+  question, never a move: a track printed with a delay looks the same.
+  Fourteen tests in `tests/test_placement.py`, on a synthetic song that
+  changes every bar.
+- **What the synthetic song taught before it passed.** A snare on every 2
+  and 4 and a kick on a sixteenth grid match the song about equally well at
+  many offsets, and the first version asked where each of them started. A
+  file of the right length is now only reported when both measures are
+  sure. On grid-locked music the harmony's best lag is a beat out as often
+  as not: a trusted harmony match now chooses between the attack matches
+  the attacks cannot separate, and the window in which the two must agree
+  is the width of the harmony peak.
+- **The correction.** The delivered mix with the bass started at 31.324 s:
+  the limiter works 4.3 dB at most instead of 5.1, loudness range 16.9 LU
+  instead of 12.9 (the first 31 s have no bass now, because the file has
+  none), no check flags. The earlier version is kept beside it; the fresh
+  agent's deliverable is as it was delivered.
+- **Left as found:** the bass has no audio for the first 31.3 s of the
+  stems' range. Whether it enters there or the trick took the front of the
+  file away, only the owner knows; a bounce over the whole range settles it.
+
+## 2026-12-27 — Two fresh agents on the same synthetic mix
+
+Both agents used the four stems from `tests/test_placement.py` with the
+guitar scaled to 0.14 from 20 to 40 seconds (about 17 dB down). Both
+were asked to keep the guitar audible throughout and preserve timing.
+
+- The original skill led to four reference reads and a 16 dB gain ride.
+  With the shorter skill the agent used only the session schema, listened
+  to the transitions and applied a 15 dB ride. Both caught the drop even
+  though the whole-song flags missed it. This checks the workflow on one
+  fixture. It doesn't establish a general preference between the mixes.
+- Both runs had to resample to 44.1 kHz because `check` tried to measure
+  stereo correlation in a 16 kHz octave above the source's Nyquist limit.
+  That correlation now returns null. Both sessions subsequently passed
+  `check` and a loudness-matched revision at the original 22.05 kHz.
+- A small loudness range alone led the checker to claim heavy compression.
+  It now reports the measurement and leaves the cause open. Reports also
+  omit DAW handoff instructions when no session was exported.

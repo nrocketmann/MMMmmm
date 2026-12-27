@@ -20,7 +20,7 @@ processed,edited` (default both), `--bit-depth 24` (default, PCM) or `32`
 | Audio | every insert rendered in; polarity and alignment delays applied; clip fades baked in | the cut only, no effects; no fades in the audio |
 | Fades | baked (they happened before the effects, so no DAW could redo them) | live DAW fades, adjustable |
 | Fader, pan | live | live |
-| Gain automation | live | live |
+| Gain automation | live; its points include the fader, because in a DAW they replace it | the same |
 | Pan automation | not carried | not carried |
 | Sends | none live; each is rendered into its return track's audio and listed (`export.json` `tracks[].sends_baked`, `README.txt`) | none |
 | FX returns | one track per `fx` bus, holding the rendered wet signal | none |

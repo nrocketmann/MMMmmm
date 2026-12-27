@@ -3,7 +3,7 @@
 Signal flow per track::
 
     clips (fades, clip gain) -> polarity -> alignment delay -> inserts
-        -> [pre-fader sends] -> fader (gain or automation) -> [post-fader sends]
+        -> [pre-fader sends] -> fader (gain plus automation) -> [post-fader sends]
         -> pan -> bus
 
 Buses do the same (minus clips) and feed their parent bus or the master. The
@@ -203,10 +203,15 @@ def _sample_axis(n: int, sr: int) -> np.ndarray:
     return np.arange(n, dtype=np.float64) / sr
 
 
+def fader_points(entity: dict) -> list[tuple[float, float]]:
+    """(time_s, dB) breakpoints of the whole fader: gain automation on top of the static ``gain_db``. Empty without automation."""
+    fader = float(entity.get("gain_db", 0.0) or 0.0)
+    return [(float(p[0]), float(p[1]) + fader) for p in ((entity.get("automation") or {}).get("gain_db") or [])]
+
+
 def fader_curve(entity: dict, n: int, sr: int) -> np.ndarray | float:
-    """Static gain as a float, or a per-sample linear gain from automation breakpoints."""
-    auto = entity.get("automation") or {}
-    pts = auto.get("gain_db") or []
+    """Static gain as a float, or a per-sample linear gain when automation moves the fader."""
+    pts = fader_points(entity)
     if pts:
         t = np.asarray([p[0] for p in pts], dtype=np.float64)
         v = np.asarray([p[1] for p in pts], dtype=np.float64)

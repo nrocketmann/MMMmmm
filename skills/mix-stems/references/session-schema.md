@@ -6,13 +6,15 @@ problems as paths (`tracks[2].inserts[1].freq_hz: ...`). `//` comments and
 trailing commas are tolerated when it is read. Paths to stems are relative
 to the session folder where possible, so the folder can be moved.
 
-Prefer `roughmix session set` (see `follow-ups.md`); edit by hand for what
-the command has no flag for: automation, clips, buses, the limiter.
+Use `session set` for settings with CLI flags. Edit `session.json`
+for automation, clips, new buses and the limiter, then run
+`roughmix session validate song`.
 
 ```bash
 roughmix session set song --track lead-vox --gain-db -2 --relative --reason "vocal sits above the band, says the user"
 roughmix session set song --track mystery-thing --instrument tom --starting-point --reason "the user says it is a floor tom"
 roughmix session set song --track snare-top --delay-ms 0 --reason "undo the alignment at the user's request"
+roughmix session set song --track bass --shift-ms 31324.3 --reason "its file is 32 s shorter than the other stems; it starts 31.324 s into the song (inspect)"
 roughmix session set song --bus-gain reverb=-10 --reason "too wet, says the user"
 ```
 
@@ -23,7 +25,9 @@ send (an instrument with several captures shares its loudness between them). `--
 frequency (`0` removes it), `--insert` a JSON insert, `--remove-insert` a
 type, `--send` `bus=gain_db` (`bus=off` removes), `--polarity` `on|off`,
 `--delay-ms` a value, `--advance-ms` plays the track earlier (its delay
-first, then the start of its clips). `--mute`, `--unmute` and `--solo on|off`
+first, then the start of its clips), `--shift-ms` moves the whole track
+later on the timeline (earlier with a negative number), for a file that
+does not start where the other stems do (`placement.md`). `--mute`, `--unmute` and `--solo on|off`
 need no other option. Session-wide: `--tempo`, `--genre`, `--target-lufs`
 (`0` turns normalisation off), `--master-gain-db`, `--notes` (repeatable) and
 `--bus-gain bus=dB` for a group or return fader. `--reason` is written next
@@ -77,15 +81,17 @@ asked for the change. The command's own help lists every option.
 | `bus` | the bus id it feeds, or `"master"` |
 | `clips` | list; everything between clips is silence |
 | `inserts` | list, in order of processing |
-| `gain_db` | the fader |
-| `pan` | -1 hard left, 0 centre, 1 hard right |
+| `gain_db` | the fader; gain automation is added to it |
+| `pan` | -1 hard left, 0 centre, 1 hard right; in the mix, pan automation replaces it |
 | `mute`, `solo` | booleans; solo is solo-in-place (a soloed bus lets its tracks through) |
 | `polarity` | `true` = inverted |
 | `delay_ms` | alignment delay applied before the inserts |
 | `advance_ms` | how far the track was moved earlier with `session set --advance-ms` (its clips start that far into the source); informational |
-| `reason` | why polarity or delay was changed |
+| `shift_ms` | how far the track was moved later on the timeline, in all, with `session set --shift-ms` or by `session init`; the clips' `position` is the edit itself |
+| `placement` | from `session init`, for a file that does not span the session: `confidence`, `offset_ms`, `note`, `length_diff_s`, `attacks`, `pitch`, `applied` (`placement.md`) |
+| `reason` | why polarity, delay or the start was changed |
 | `sends` | list of `{"bus", "gain_db", "tap": "pre"|"post", "reason"}` |
-| `automation` | `gain_db`: `[time_s, dB]` points, linear between them; `pan`: `[time_s, -1..1]` |
+| `automation` | `gain_db`: `[time_s, dB]` points, linear between them, added to the track's `gain_db` (0 = the fader as it stands, 2 = 2 dB above it), so `--gain-db` still moves the whole track; `pan`: `[time_s, -1..1]` points, which replace the track's `pan` |
 | `qualifiers`, `index` | from the file name: mic words (in, out, top, bottom, di, amp, L, R, mic1, ...) and the instrument's number; `session init` uses them to group the captures of one instrument and to tell doubled parts apart. A leading track number is not the index |
 | `evidence`, `gain_reason`, `pan_reason` | notes written by `session init` and `session set`; the report quotes them, so change them when you change the fader or pan by hand |
 
@@ -112,7 +118,8 @@ and one `fx` bus called `reverb`.
 ## Signal flow
 
 Per track: clips (position, fades, clip gain) → polarity → alignment delay →
-inserts, in order → fader (`gain_db` times automation) → pan → its bus.
+inserts, in order → fader (`gain_db` plus gain automation, in dB) → pan (`pan`,
+or pan automation instead of it) → its bus.
 A `pre` send taps the signal after the inserts, a `post` send after the
 fader. Per bus: what arrives (tracks, or sends for an `fx` bus) → inserts →
 fader → pan → its parent. Master: sum → master inserts → `gain_db` →
@@ -145,9 +152,8 @@ and `check` flags it.
 | `width` | `amount` (1.2; 0..2.5; above 1 widens); for stereo tracks |
 | `plugin` | `format` (`"vst3"` or `"au"`), `path`, `params` (object); optional, and the default mix must not depend on them |
 
-Filters are Butterworth: `freq_hz` is the -3 dB point. There is no de-esser,
-no transient designer and no side-chain compressor; `vocals.md` and
-`dynamics.md` say what to do when a rule calls for one.
+For Butterworth high-pass and low-pass filters, `freq_hz` is the −3 dB point.
+There is no built-in de-esser, transient designer or side-chain compressor.
 
 ## Instruments
 
@@ -166,5 +172,5 @@ not exist, unsorted automation, a routing or send loop, a duplicate id.
 Warnings are advice: an effect or send without a `reason`, polarity and
 delay set without a track `reason`, an instrument that is not known, an `fx`
 bus no track sends to, a track with no clips, a clip that runs past its
-source, a reference file that is not there. `roughmix session validate`
+source, a reference file that is not there. `roughmix session validate song`
 lists both without changing anything.

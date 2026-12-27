@@ -7,6 +7,7 @@ honestly so the agent asks the user once, with every unknown listed together.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 
@@ -79,6 +80,23 @@ QUALIFIERS = {
 def tokenize_stem(stem: str) -> list[str]:
     """Lower-case, split on anything that is not a letter or digit, drop empties."""
     return [t for t in re.split(r"[^a-z0-9]+", stem.lower()) if t]
+
+
+def without_shared_ending(stems: list[str]) -> list[str]:
+    """File names without an ending that every file of the folder has.
+
+    Logic's "All Tracks as Audio Files" glues the project's name onto each track's name, before
+    the number of a repeated one: ``Bassmysong``, ``Drumsmysong_1``. An ending that names an
+    instrument ('... guitar') stays.
+    """
+    if len(stems) < 4:
+        return list(stems)
+    parts = [re.match(r"(.*?)(_\d+)?$", s, re.S).groups(default="") for s in stems]
+    tail = os.path.commonprefix([name[::-1].lower() for name, _ in parts])[::-1]
+    kept = [name[: len(name) - len(tail)].rstrip(" _-") for name, _ in parts]
+    if len(tail.strip(" _-")) < 4 or not all(kept) or identify_from_name(tail).instrument != "unknown":
+        return list(stems)
+    return [k + number for k, (_, number) in zip(kept, parts)]
 
 
 def name_tokens(stem: str) -> list[list[str]]:

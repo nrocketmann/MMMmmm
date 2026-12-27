@@ -14,12 +14,36 @@ import soundfile as sf
 from roughmix import audio, dsp, session as S
 from roughmix.check.check import check, compare_mixes
 from roughmix.cli import main
+from roughmix.report import build_report
 
 import synth
 
 
 def _codes(res: dict) -> dict[str, dict]:
     return {f["code"]: f for f in res["flags"]}
+
+
+def test_check_22050_hz_constant_tone(tmp_path):
+    sr = 22050
+    stems = tmp_path / "stems"
+    stems.mkdir()
+    # Constant level without compression. The 16 kHz octave lies above Nyquist.
+    tone = 0.1 * np.sin(2 * np.pi * 440 * np.arange(sr) / sr)
+    sf.write(stems / "Guitar.wav", np.tile(tone, 60), sr)
+    project = tmp_path / "song"
+    session, _ = synth.plain_session(stems, project)
+    session["sample_rate"] = sr
+    path = project / "session.json"
+    S.save_session(session, path)
+    result = check(path, out_dir=project, make_plots=False)
+    assert sf.info(project / "mix.wav").samplerate == sr
+    corr = result["stereo"]["correlation_by_band"]
+    assert corr["16000"] is None
+    assert corr["500"] == pytest.approx(1)
+    assert "compressed" not in _codes(result)["very_flat_dynamics"]["message"]
+    report, _ = build_report(path)
+    assert "daw/processed" not in report
+    assert "None LUFS" not in report
 
 
 def test_compare_is_loudness_matched(tmp_path):

@@ -3,35 +3,45 @@
 **A rough mix of your stems, made by your coding agent, in one request.**
 
 Point an agent (any coding agent that can run shell commands) at a folder of
-raw stems. It produces a decent rough mix you can listen to, a report that
-says what it did and why, and session files your engineer can open. No DAW
-needed.
+raw stems. It produces a rough mix you can listen to, a report on what it
+did and why, and optional session files for your engineer. You can listen
+and revise without a DAW.
 
-It is for songwriters who have recorded something and want to hear where it
-stands before paying for a mix: is the arrangement working, is the vocal
-carrying the song, which problems are in the recording rather than the mix.
-A rough mix is a diagnostic that saves an engineer's time. It is **not** a
-replacement for a mix engineer, and it does not try to be.
+Use the preview to judge the arrangement and catch recording problems
+before working with a mix engineer.
+
+## Installation
+
+On macOS or Linux, install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+If you use Homebrew, run `brew install git uv`.
+
+Clone the repository and run the setup check from its root directory.
+
+```bash
+git clone https://github.com/nrocketmann/MMMmmm.git
+cd MMMmmm
+uv sync --locked
+uv run roughmix doctor
+```
+
+`uv sync` creates a local `.venv`, downloads Python 3.13 if needed, and
+installs the dependencies from `uv.lock`. The package requires Python 3.12
+or newer. Look for `"ok": true` at the top of the doctor's output. If a
+check fails, read its `detail` and `hint`, then run the check again.
 
 ## Quick start
 
-```bash
-git clone <repository-url> roughmix && cd roughmix
-uv sync                     # needs uv (https://docs.astral.sh/uv/) and Python 3.12+
-uv run roughmix doctor      # checks the install; must print "ok": true
-```
-
-Then tell your agent, in your own words:
+Open the `MMMmmm` folder in your coding agent. The [mix-stems skill](skills/mix-stems/SKILL.md)
+is included in the checkout, so the agent can use it directly. For example,
+replace the path below with your stems folder.
 
 > Read `AGENTS.md` in the roughmix repository, then mix the stems in
 > `~/song/stems`. Tempo 120. Americana. I want the vocal up front.
 
-The agent reads `AGENTS.md`, which points it to the `mix-stems` skill, and
-works from there. Optional extras it can use: a reference track, the tempo,
-the genre, the target DAW, notes such as "vocals up front".
+Tempo, genre, a reference track, a target DAW and listening notes are optional.
 
-Follow-ups work the same way: "snare too loud, guitars wider" edits the
-session and re-renders; it does not start over.
+For revisions, try “snare too loud, guitars wider”. The agent edits
+the existing session and renders it again.
 
 ## What you get
 
@@ -42,31 +52,29 @@ One folder next to your stems (the stems themselves are never modified):
 | `mix.wav`, `mix.mp3` | the rough mix, at a stated loudness with a true-peak ceiling |
 | `report.md` | what was done and why, the recording problems, what is uncertain, what needs a human |
 | `session.json` | every edit and setting, so the mix can be revised or re-rendered |
-| `check.json`, `render.json` | the measurements behind every decision |
+| `inspect.json`, `check.json`, `render.json` | measurements of the recordings, mix and individual tracks |
 | `stems_processed/` | processed, full-length WAVs that all start at zero |
-| `daw/` | AAF, DAWproject and REAPER sessions, in a processed and an edited-only version, plus aligned WAVs |
+| `daw/` (optional) | AAF, DAWproject and REAPER sessions, in a processed and an edited-only version, plus aligned WAVs |
 
 ## How it works
 
-The agent cannot listen, so nothing is decided by ear. Each step is a
-measurement followed by a rule from published mixing practice:
+Agents with audio input listen to representative stems and the rendered
+mix. Agents without audio input disclose that limitation and work from
+measurements. You make the final call on taste.
 
-1. **Inspect.** Format, clipping, noise, hum, silence, tempo, and which
-   instrument each stem probably is.
-2. **Phase.** For multi-miked instruments, correlation, delay and polarity
-   between the mics.
-3. **A first balance** from starting points per instrument, then a render.
-4. **Check.** Loudness, dynamics, spectrum, stereo, mono compatibility, and a
-   comparison with the previous version at equal loudness.
-5. **Revise.** You say what is wrong; the agent makes one change with a
-   written reason, measures again, and hands back the next mix.
-6. **Export and report.**
+1. **Inspect.** Check instrument labels, stem start times and recording
+   problems. For multiple mics on one instrument, check phase and polarity.
+2. **Balance.** Start with per-instrument defaults. Assess the arrangement
+   section by section and automate changes where a static balance falls short.
+3. **Verify.** Render and check loudness, peaks, dynamics, spectrum, stereo
+   balance and mono compatibility. Compare revisions at equal loudness.
+4. **Hand over.** Report decisions, uncertainties and listening cues.
+   Export a session when the musician needs one.
 
-The rules live in `knowledge/rules.yaml`: 111 rules distilled from mixing
-articles, tutorials and papers, each with a confidence, a way to measure it,
-and a link to its source. Where the sources disagree, the disagreement is
-recorded rather than resolved; where a number is roughmix's own rather than a
-source's, it is marked as derived.
+`knowledge/rules.yaml` supplies the engine's starting points. For optional
+guidance, `uv run roughmix rules kick bass --limit 3` searches the notes
+and returns relevant measurements, actions and sources. Derived values
+are marked separately.
 
 ## What it does not do
 
@@ -77,8 +85,6 @@ source's, it is marked as derived.
   fairly; loudness is added at mastering.
 - No de-esser, transient designer or side-chain compressor (the report says so
   when a rule calls for one).
-- It does not judge taste. Whether the vocal is loud enough is yours to hear;
-  the report tells you what to listen for.
 
 ## Status
 
@@ -95,15 +101,8 @@ ten-track Americana session and a 22-track indie-rock session with two mics
 per instrument. On the second, the low end landed within 1 dB of the
 engineer's mix; what each pass changed is in `practice/log.md`. Those numbers
 predate a fix to the render engine (it applied every track effect twice), so
-both songs need another pass. A fresh agent
-has also run the skill from the documentation alone. Expect a rough mix to be
-2 to 4 dB lighter at 2 to 4 kHz and narrower than a finished mix: presence
-EQ, compression and width are the mixing, not the rough mix.
-
-## Requirements
-
-macOS or Linux, [uv](https://docs.astral.sh/uv/), Python 3.12 or newer. A
-Linux CI workflow is included.
+both songs need another pass. A fresh agent has also run the skill from
+the documentation alone.
 
 ## For the engineer receiving a session
 

@@ -94,16 +94,16 @@ def build_report(session_path, out_dir: Path | None = None) -> tuple[str, list[s
         L.append(f"- **mix.wav**: {mr.get('lufs')} LUFS integrated, {_db(mr.get('true_peak_dbtp'), 1, False).replace(' dB', '')} dBTP true peak, "
                  f"loudness range {mr.get('loudness_range_lu')} LU.")
         target = (session.get("render") or {}).get("target_lufs")
-        L.append(f"- Normalised by {_db(mr.get('normalize_gain_db'), 1)} to reach the {target} LUFS target"
-                 + (" (loudness matching is only for comparing versions; it is not a mastering level)." if target is not None else "."))
+        if target is not None:
+            L.append(f"- Normalised by {_db(mr.get('normalize_gain_db'), 1)} for comparison at {target} LUFS.")
         if lim:
             gr = lim.get("gain_reduction_max_db") or 0.0
-            L.append(f"- Master limiter (ceiling {float((master.get('limiter') or {}).get('ceiling_dbtp', -1.0)):g} dBTP): "
-                     + ("did not have to work." if gr < 0.05 else f"worked, up to {gr:.1f} dB of gain reduction. That much limiting is a sign the mix is hot; "
-                                                                 "an engineer would rather have headroom."))
+            ceiling = float((master.get('limiter') or {}).get('ceiling_dbtp', -1.0))
+            L.append(f"- Master limiter at {ceiling:g} dBTP applied up to {gr:.1f} dB of gain reduction.")
         if (mr.get("true_peak_before_limiter_dbtp") or -99) > 0:
-            L.append(f"- Without the limiter the mix would peak at {mr['true_peak_before_limiter_dbtp']:+.1f} dBTP. The DAW session has no limiter: "
-                     "add one on the master, or pull the master fader down, before bouncing from the DAW.")
+            L.append(f"- Before limiting the mix peaked at {mr['true_peak_before_limiter_dbtp']:+.1f} dBTP.")
+            if export:
+                L.append("- The DAW export omits the limiter. Check master headroom before bouncing.")
     else:
         L.append("- Not rendered yet: run `roughmix render`.")
     L.append("")
@@ -119,8 +119,18 @@ def build_report(session_path, out_dir: Path | None = None) -> tuple[str, list[s
             bits.append("polarity inverted (phase check)")
         if t.get("delay_ms"):
             bits.append(f"delayed {float(t['delay_ms']):+.2f} ms (alignment)")
-        if t.get("advance_ms"):
-            bits.append(f"advanced {float(t['advance_ms']):.2f} ms (its clips start that far into the source; alignment)")
+        placement = t.get("placement") or {}
+        if placement.get("applied") and float(placement.get("offset_ms") or 0.0):
+            start = float((t.get("clips") or [{}])[0].get("position", 0.0))
+            bits.append(f"**starts at {start:.3f} s, not 0**: {t.get('reason') or placement.get('note')}"
+                        + (f"; its first {-float(placement['offset_ms']) / 1000:.3f} s, which would lie before the other stems, are skipped" if float(placement["offset_ms"]) < 0 else ""))
+        else:
+            if t.get("advance_ms"):
+                bits.append(f"advanced {float(t['advance_ms']):.2f} ms (its clips start that far into the source; alignment)")
+            if t.get("shift_ms"):
+                bits.append(f"moved {float(t['shift_ms']) / 1000:+.3f} s on the timeline: {t.get('reason', '')}")
+        if placement and not placement.get("applied") and placement.get("confidence") != "high":
+            bits.append(f"**left at 0, and its start is not known**: {placement.get('note')}")
         for ins in t.get("inserts", []):
             if ins.get("enabled", True):
                 bits.append(f"{effects.describe_insert(ins, session.get('tempo'))}" + (f": {ins['reason']}" if ins.get("reason") else ""))
@@ -229,7 +239,7 @@ def build_report(session_path, out_dir: Path | None = None) -> tuple[str, list[s
                 else:
                     L.append(f"- **{str(fl.get('level')).upper()}**: {fl.get('message')}" + (f" ({fl.get('where')})" if fl.get("where") else ""))
             L.append("")
-            L.append("_Measured on the mix, not judged by ear: every item above is something to listen for, not a verdict._")
+            L.append("_These flags come from measurements. Listen in context before adjusting the mix._")
         else:
             L.append("No flags: nothing in the measurements stands out.")
         comp = check.get("comparison") or {}
@@ -256,8 +266,8 @@ def build_report(session_path, out_dir: Path | None = None) -> tuple[str, list[s
         ev = t.get("evidence") or []
         by_name = any(str(e).startswith("name") for e in ev)
         if any(str(e).startswith("labelled") for e in ev):
-            unsure.append(f"**{t.get('name', t['id'])}** was labelled as {str(t.get('instrument')).replace('_', ' ')} by the agent, not from its file name or "
-                          f"its sound ({'; '.join(map(str, ev))}). Confirm it; the fader and high-pass starting points depend on it.")
+            unsure.append(f"**{t.get('name', t['id'])}** was labelled as {str(t.get('instrument')).replace('_', ' ')} by the agent "
+                          f"({'; '.join(map(str, ev))}).")
         elif t.get("instrument") in (None, "", "unknown"):
             unsure.append(f"**{t.get('name', t['id'])}** could not be identified: treated as `{t.get('instrument')}`. Evidence: {'; '.join(map(str, ev)) or 'none'}.")
         elif not by_name:
@@ -277,15 +287,12 @@ def build_report(session_path, out_dir: Path | None = None) -> tuple[str, list[s
                  f"are roughmix's own (marked derived in the file), not published advice.")
     except Exception:  # noqa: BLE001
         L.append("- knowledge/rules.yaml could not be read, so the agent worked without the rule book.")
-    L.append("- Balance starting points are where a mix *starts*. Whether the vocal is loud enough, the kick too big or the guitars too wide is a decision made by listening.")
-    if not any(h.get("command") in ("set", "slice", "phase") for h in history):
-        L.append("- No follow-up edits were recorded after the first pass, so this is the automatic balance.")
     L.append("")
 
     # --- DAW session -------------------------------------------------------
-    L.append("## The DAW session")
-    L.append("")
     if export:
+        L.append("## The DAW session")
+        L.append("")
         for version, d in (export.get("versions") or {}).items():
             files = d.get("files") or {}
             xt = d.get("tracks") or []
@@ -302,17 +309,12 @@ def build_report(session_path, out_dir: Path | None = None) -> tuple[str, list[s
         L.append("")
         L.append("- Fades, pan and volume in AAF files follow the Avid/OTIO conventions but have not yet been confirmed in Logic Pro on this machine; "
                  "if regions look shifted, use the DAWproject or REAPER file, or import the WAVs.")
-    else:
-        L.append("Not exported yet: run `roughmix export <session>` for AAF, DAWproject and REAPER sessions.")
-    L.append("")
+        L.append("")
 
     # --- next steps --------------------------------------------------------
     L.append("## What needs a human")
     L.append("")
-    L.append("1. **Listen** to mix.wav where you know the song best: the start of the vocal, the loudest chorus, the ending.")
-    L.append("2. Decide what is wrong in plain words (\"snare too loud\", \"vocals buried in the chorus\", \"guitars too wide\"). Each one is one line:")
-    L.append("   `roughmix session set <session> --track snare --gain-db -2 --relative` then `roughmix render <session>`.")
-    L.append("3. Send the engineer the `daw/processed` folder, `report.md` and your notes. The `edited` version has no effects, for an engineer who wants to start from the cut.")
+    L.append("Listen through the transitions in `mix.wav`. For revisions, describe what you want to hear and where it happens.")
     L.append("")
     L.append("## Source files read for this report")
     L.append("")

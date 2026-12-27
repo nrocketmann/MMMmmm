@@ -7,6 +7,8 @@ no earlier edit) or passed an extra option that masked the failure.
 import contextlib
 import io
 import json
+import zipfile
+from xml.etree import ElementTree as ET
 
 import numpy as np
 import pytest
@@ -19,6 +21,7 @@ from roughmix.edit.slice import slice_tracks
 from roughmix.export import export_session
 from roughmix.export.aaf import read_back
 from roughmix.render import render_session
+from rpp_reader import read as read_rpp
 from test_export import replay
 
 SR = 48000
@@ -77,6 +80,49 @@ def test_a_stem_too_hot_for_the_wav_gets_its_level_back_on_the_fader(song):
     engine = next(r for r in render_session(session, base, song / "engine", write_mp3=False).tracks if r.id == "lead-vox")
     assert dsp.peak_db(x) <= 0.0 < engine.peak_db_processed
     assert dsp.peak_db(x) + t["gain_db"] == pytest.approx(engine.peak_db_processed - 20.0, abs=0.02)
+
+
+def test_gain_automation_rides_on_the_fader(tmp_path):
+    """The points used to replace ``gain_db``, so ``--gain-db`` did nothing on an automated track."""
+    session, base = synth.plain_session(synth.make_kit(tmp_path / "stems"), tmp_path / "proj")
+    session["buses"] = [{"id": "vox", "name": "Vox", "kind": "group", "bus": "master", "inserts": [], "gain_db": -2.0, "pan": 0.0}]
+    S.track_by_id(session, "lead-vox").update(gain_db=-8.0, bus="vox", automation={"gain_db": [[0.5, -3.0], [2.0, 3.0]]})
+    path = tmp_path / "proj" / "session.json"
+    S.save_session(session, path)
+
+    def rendered(change=lambda s: None):
+        s, _ = S.load_session(path)
+        for t in s["tracks"]:
+            t["mute"] = t["id"] != "lead-vox"
+        change(s)
+        return render_session(s, base, tmp_path / "o", return_audio=True, write_mp3=False).mix
+
+    stem = dsp.to_stereo(audio.load(tmp_path / "stems" / "Lead Vox.wav")[0])
+    db = np.interp(np.arange(stem.shape[1]) / SR, [0.5, 2.0], [-3.0, 3.0])
+    before = rendered()
+    assert np.abs(before - stem * 10 ** ((db - 8.0 - 2.0) / 20)).max() < 1e-6, "clip + automation + fader + group fader"
+    on_the_bus = rendered(lambda s: S.bus_by_id(s, "vox").update(automation={"gain_db": [[0.0, 1.5]]}))
+    assert np.abs(on_the_bus - before * 10 ** (1.5 / 20)).max() < 1e-6, "a bus adds its automation to its fader too"
+
+    cli("session", "set", tmp_path / "proj", "--track", "lead-vox", "--gain-db", "2", "--relative")
+    assert np.abs(rendered() - before * 10 ** (2 / 20)).max() < 1e-6, "--gain-db moves an automated track"
+
+    # A DAW's volume automation replaces its fader, so every format's points carry the sum: -8 + 2 = -6 dB under them.
+    v = (summary := export_session(path))["versions"]["processed"]
+    t = next(t for t in v["tracks"] if t["id"] == "lead-vox")
+    assert t["gain_db"] == -6.0 and t["gain_automation"] == [[0.5, -9.0], [2.0, -3.0]]
+    lin = [10 ** (-9 / 20), 10 ** (-3 / 20)]
+    rpp = next(x for x in read_rpp(v["files"]["reaper"])["tracks"] if x["name"] == t["name"])
+    assert rpp["volume"] == 1.0 and [p[1] for p in rpp["envelopes"]["VOLENV2"]] == pytest.approx(lin, abs=1e-5)
+    with zipfile.ZipFile(v["files"]["dawproject"]) as z:
+        points = ET.fromstring(z.read("project.xml")).findall(".//RealPoint")
+    assert [float(p.get("value")) for p in points] == pytest.approx(lin, abs=1e-5)
+    slot = next(s for s in read_back(v["files"]["aaf"]) if s["name"] == t["name"])
+    assert slot["gain"] == pytest.approx([x * 10 ** (-2 / 20) for x in (lin[0], *lin, lin[1])], abs=1e-5), "and the group fader in the AAF"
+    session, _ = S.load_session(path)
+    engine = render_session(session, base, tmp_path / "engine", return_audio=True, write_mp3=False).mix
+    mix, _ = replay(summary, "processed")
+    assert dsp.peak_db(mix[:, : engine.shape[1]] - engine) < -90.0
 
 
 def test_reverb_insert_keeps_its_dry_signal_in_place_and_at_level():
@@ -264,7 +310,7 @@ def test_export_with_a_group_effect_nested_groups_and_clashing_names(song):
         drums = S.bus_by_id(s, "drums")
         drums.update(gain_db=-2.0, bus="band", inserts=[{"type": "compressor", "threshold_db": -20, "ratio": 2, "reason": "glue"}])
         s["buses"].insert(0, {"id": "band", "name": "Band", "kind": "group", "bus": "master", "inserts": [], "gain_db": -3.0, "pan": 0.0, "sends": []})
-        S.track_by_id(s, "kick-in").update(name="Drums", automation={"gain_db": [[0, -4], [6, -4]], "pan": [[0, -1], [6, 1]]})
+        S.track_by_id(s, "kick-in").update(name="Drums", gain_db=-1.5, automation={"gain_db": [[0, -4], [6, -4]], "pan": [[0, -1], [6, 1]]})
         S.track_by_id(s, "kick-out").update(name="Drums")
         s["render"]["target_lufs"] = -35.0
     edit(song, change)
@@ -275,10 +321,40 @@ def test_export_with_a_group_effect_nested_groups_and_clashing_names(song):
     assert any(n.startswith("Group-bus effects are in mix.wav") for n in v["notes"])
     assert any(n.startswith("Pan automation is in mix.wav") for n in v["notes"])
     slot = next(s for s in read_back(v["files"]["aaf"]) if s["name"] == "Drums")
-    assert slot["gain"] == pytest.approx([10 ** ((-4 - 2 - 3) / 20)] * len(slot["gain"]), abs=1e-4), "automation carries both group faders"
+    assert slot["gain"] == pytest.approx([10 ** ((-1.5 - 4 - 2 - 3) / 20)] * len(slot["gain"]), abs=1e-4), "automation carries the track's fader and both group faders"
 
 
 def test_a_muted_group_is_muted_in_the_daw(song):
     edit(song, lambda s: S.bus_by_id(s, "drums").update(mute=True))
     v = export_session(song / "session.json", daws=["reaper"])["versions"]["processed"]
     assert {t["id"] for t in v["tracks"] if t["mute"]} == {"kick-in", "kick-out", "snare-top", "snare-bottom"}
+
+
+# --- a Logic export ------------------------------------------------------------------
+
+def test_a_logic_export_is_named_and_started_right(tmp_path):
+    """Logic adds the project's name to every file and trims the silence at the end, so no two lengths agree."""
+    kit = synth.make_kit(tmp_path / "kit")
+    (tmp_path / "stems").mkdir()
+    for i, f in enumerate(sorted(kit.iterdir())):
+        x, sr = audio.load(f)
+        audio.write_wav(tmp_path / "stems" / f"{f.stem}mysong{'_1' if i == 2 else ''}.wav", x[:, : x.shape[1] - 4800 * i], sr, "PCM_24")
+    d = cli("session", "init", tmp_path / "stems", "--out", tmp_path / "song")
+    assert {t["instrument"] for t in d["tracks"]} >= {"kick", "snare_top", "bass", "lead_vocals"}
+    assert not any("mysong" in t["id"] for t in d["tracks"])
+    assert not d.get("placed") and not any("start?" in q["ask"] for q in d["questions"])
+    assert any("trimmed" in n for n in d["notes"])
+    s = cli("inspect", tmp_path / "stems", "--session", tmp_path / "song")["summary"]
+    assert not any(p["code"] == "length_differs" for p in s["problems"])
+
+
+def test_a_shared_ending_that_names_an_instrument_stays():
+    guitars = ["rhythm guitar", "lead guitar", "acoustic guitar", "slide guitar"]
+    assert identify.without_shared_ending(guitars) == guitars
+    assert identify.without_shared_ending(["Kick", "Snare", "Bass", "Vox"]) == ["Kick", "Snare", "Bass", "Vox"]
+
+
+def test_the_lag_map_covers_a_search_longer_than_both_files():
+    from roughmix.analyze.placement import lag_correlation
+    a, b = np.random.default_rng(0).standard_normal((2, 4097))
+    assert lag_correlation(a, np.tile(b, 3)[:10497], -2048, 8448).size == 10497

@@ -1,6 +1,6 @@
 """`roughmix check`: render, measure, flag, compare.
 
-This is the agent's ear. It answers: how loud, how dynamic, how wide, does it
+It answers: how loud, how dynamic, how wide, does it
 stay intact in mono, does any element disappear, is the balance near the rules'
 starting points, and (against a previous version or a reference, always at
 equal loudness) what changed and by how much. Every flag names the measurement
@@ -59,7 +59,11 @@ def stereo_metrics(st: np.ndarray, sr: int, bands=OCTAVE) -> dict:
     nyq = sr / 2.0
     for i, fc in enumerate(bands):
         lo, hi = edges[i]
-        sos = signal.butter(4, [lo / nyq, min(hi, nyq * 0.98) / nyq], btype="bandpass", output="sos")
+        hi = min(hi, nyq * 0.98)
+        if lo >= hi:  # No usable bandwidth, e.g. the 16 kHz octave at 22.05 kHz.
+            corr[f"{fc:g}"] = None
+            continue
+        sos = signal.butter(4, [lo / nyq, hi / nyq], btype="bandpass", output="sos")
         a, b = signal.sosfilt(sos, L), signal.sosfilt(sos, R)
         corr[f"{fc:g}"] = round(float(np.corrcoef(a, b)[0, 1]), 3) if a.std() > 0 and b.std() > 0 else None
     overall = float(np.corrcoef(L, R)[0, 1]) if L.std() > 0 and R.std() > 0 else 0.0
@@ -214,7 +218,7 @@ def _master_flags(flags: Flags, session: dict, res: RenderResult, tp: float, cli
     lra = m.loudness_range_lu
     # Loudness range needs a whole song: an excerpt of a few bars measures low whatever the dynamics are like.
     if lra is not None and lra < 3.0 and res.duration_s >= 60.0:
-        flags.add("info", "very_flat_dynamics", f"loudness range is only {lra:.1f} LU; the mix is heavily compressed or limited.", loudness_range_lu=lra)
+        flags.add("info", "very_flat_dynamics", f"Loudness range is {lra:.1f} LU. Check whether the intended contrast between sections comes through.", loudness_range_lu=lra)
 
 
 # ---------------------------------------------------------------------------

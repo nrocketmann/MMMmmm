@@ -52,19 +52,20 @@ def analyse_folder(stems_dir: Path, *, recursive: bool = False, progress=None) -
     if not files:
         raise audio.AudioError(f"no audio files found in {stems_dir} (looked for {', '.join(audio.AUDIO_EXTENSIONS)})")
     items = []
-    for i, f in enumerate(files):
+    names = identify.without_shared_ending([f.stem for f in files])
+    for i, (f, stem) in enumerate(zip(files, names)):
         if progress:
             progress(f"inspect {f.name}", i, len(files))
         info = audio.probe(f)
         x, sr = audio.load(f)  # native rate: loudness and features are rate-independent
-        ident, feats = identify.identify(f.stem, x, sr)
+        ident, feats = identify.identify(stem, x, sr)
         lr = loudness.measure(x, sr)
         items.append({
-            "path": f, "info": info, "ident": ident, "features": feats, "lufs": lr.integrated_lufs,
+            "path": f, "stem": stem, "info": info, "ident": ident, "features": feats, "lufs": lr.integrated_lufs,
             "peak_db": float(20 * math.log10(max(float(np.max(np.abs(x))) if x.size else 0.0, 1e-12))),
             "channels": int(x.shape[0]),
         })
-    identify.settle_folder([(it["path"].stem, it["ident"]) for it in items], [it["features"] for it in items])
+    identify.settle_folder([(it["stem"], it["ident"]) for it in items], [it["features"] for it in items])
     return {"files": items}
 
 
@@ -145,7 +146,7 @@ def build_session(stems_dir: str | os.PathLike, session_path: str | os.PathLike,
     if pair_stereo:
         by_key: dict[str, list[int]] = {}
         for i, it in enumerate(items):
-            k = _pair_key(it["path"].stem)
+            k = _pair_key(it["stem"])
             if k and it["channels"] == 1:
                 by_key.setdefault(k, []).append(i)
         for k, idxs in by_key.items():
@@ -158,7 +159,7 @@ def build_session(stems_dir: str | os.PathLike, session_path: str | os.PathLike,
             if abs(a["info"]["frames"] - b["info"]["frames"]) > max(2, int(0.001 * a["info"]["sample_rate"])):
                 continue
             left, right = (a, b) if "L" in a["ident"].qualifiers else (b, a)
-            sid = S.unique_slug(_pair_key(left["path"].stem) or left["path"].stem, taken)
+            sid = S.unique_slug(_pair_key(left["stem"]) or left["stem"], taken)
             src = {"paths": [S.portable_path(left["path"], base_dir), S.portable_path(right["path"], base_dir)],
                    "channels": 2, "frames": max(left["info"]["frames"], right["info"]["frames"]),
                    "duration_s": round(max(left["info"]["frames"] / left["info"]["sample_rate"], right["info"]["frames"] / right["info"]["sample_rate"]), 4),
@@ -180,9 +181,9 @@ def build_session(stems_dir: str | os.PathLike, session_path: str | os.PathLike,
         if used[i]:
             continue
         info = it["info"]
-        sid = S.unique_slug(it["path"].stem, taken)
+        sid = S.unique_slug(it["stem"], taken)
         add_source(it, sid)
-        track, entry = add_track(sid, _title(it["path"].stem), it["ident"], sid, info["duration_s"], min(2, info["channels"]),
+        track, entry = add_track(sid, _title(it["stem"]), it["ident"], sid, info["duration_s"], min(2, info["channels"]),
                                  it["lufs"], list(it["ident"].evidence), [info["file"]])
         entry["features"] = it["features"]
         if info["lossy"]:
@@ -193,6 +194,10 @@ def build_session(stems_dir: str | os.PathLike, session_path: str | os.PathLike,
             report["warnings"].append(f"{info['file']}: {info['sample_rate']} Hz, will be resampled to {sr} Hz")
         report["tracks"].append(entry)
         session["tracks"].append(track)
+
+    # 2b. A file that does not span the session starts where it belongs, not at 0.
+    S.add_history(session, "init", f"session created from {len(session['tracks'])} stems in {stems_dir.name}")
+    place_files(session, items, base_dir, report, progress)
 
     # 3. Group buses for groups with more than one track, plus a reverb bus.
     groups = Counter(t["group"] for t in session["tracks"])
@@ -221,11 +226,87 @@ def build_session(stems_dir: str | os.PathLike, session_path: str | os.PathLike,
     errors, warnings = S.validate_session(session, base_dir)
     if errors:
         raise S.SessionError([f"{i.path}: {i.message}" for i in errors], [f"{i.path}: {i.message}" for i in warnings])
-    S.add_history(session, "init", f"session created from {len(session['tracks'])} stems in {stems_dir.name}")
     S.save_session(session, session_path)
     report["track_count"] = len(session["tracks"])
     report["bus_count"] = len(session["buses"])
     return session, report
+
+
+def place_files(session: dict, items: list[dict], base_dir: Path, report: dict, progress=None) -> None:
+    """Start the tracks whose file does not span the session where the file belongs.
+
+    Stems of one bounce share a length. A file of another length does not say where it starts,
+    so that is found (`analyze.placement`). When the file's attacks and its pitch agree on a
+    place, the clip is moved there and the report says so. When they do not, the track stays
+    where it is and the question is asked: a clip at 0 is wrong, but a guess could be worse.
+    """
+    from .analyze import placement
+
+    durations = [it["info"]["duration_s"] for it in items]
+    if placement.common_length(durations)[0] is None:
+        report["notes"].append(f"{len(items)} files, {len({round(d, 3) for d in durations})} different lengths: taken as one export with the silence at "
+                               "the end trimmed, so every file starts at 0. If one was bounced as a region instead, ask where it starts")
+        return
+    entries = []
+    for i, it in enumerate(items):
+        if progress:
+            progress(f"place {it['path'].name}", i, len(items))
+        y, _ = audio.load(it["path"], placement.SR)
+        group = INSTRUMENTS[it["ident"].instrument].group if it["ident"].instrument in INSTRUMENTS else "other"
+        entries.append({"name": str(it["path"]), "path": it["path"], "duration_s": it["info"]["duration_s"],
+                        "pitched": group != "drums", "envelope": placement._attacks(dsp.to_mono(y))})
+    found = {e["path"]: f for e, f in zip(entries, placement.analyse_folder(entries)) if f}
+    if not found:
+        return
+    by_file = {S.portable_path(it["path"], base_dir): found.get(it["path"]) for it in items}
+    for t in session["tracks"]:
+        f = next((by_file[rel] for rel in ((session.get("sources", {}).get(t["clips"][0]["source"]) or {}).get("paths")
+                                           or [(session.get("sources", {}).get(t["clips"][0]["source"]) or {}).get("path")]) if rel in by_file and by_file[rel]), None)
+        if not f:
+            continue
+        offset, d = f.get("offset_ms"), f.get("length_diff_s", 0.0)
+        t["placement"] = {k: f.get(k) for k in ("confidence", "offset_ms", "note", "length_diff_s", "attacks", "pitch", "measured_offset_ms", "applied")}
+        odd = abs(d) > placement.LENGTH_TOLERANCE_S
+        short = (f"its file is {abs(d):.3f} s {'shorter' if d < 0 else 'longer'} than the other stems, so the file does not say where it starts; " if odd else "")
+        entry = next((r for r in report["tracks"] if r["id"] == t["id"]), None)
+        if entry is not None:
+            entry["placement"] = t["placement"]
+        if f["confidence"] == "high" and offset and f.get("full_length"):
+            # Of the right length: in place, unless the owner says the region was moved. A track printed with a
+            # delay on purpose looks exactly like this, so it is asked about and never moved by the tool.
+            t["placement"]["applied"] = False
+            report["questions"].append({"track_id": t["id"], "files": entry["files"] if entry else [], "confidence": "high", "offset_ms": offset,
+                                        "ask": (f"Does {t['name']} start where the other stems do, or was its region moved? It has their length, but {f['note']}. "
+                                                f"Ask: a track printed with a delay on purpose looks the same. If it was moved, `roughmix session set <session> "
+                                                f"--track {t['id']} {placement.action_for(offset)[1]} --reason \"...\"`.")})
+        elif f["confidence"] == "high" and offset:
+            if offset > 0:
+                for c in t["clips"]:
+                    c["position"] = round(offset / 1000.0, 6)
+                t["shift_ms"] = round(float(offset), 3)
+            else:
+                S.advance_track(session, t, float(-offset), reason=f"{short}{f['note']}")
+            t["placement"]["applied"] = True
+            t["reason"] = f"{short}{f['note']}"
+            start = t["clips"][0]["position"]
+            S.add_history(session, "init", f"{t['id']}: {short}{f['note']}; its clip now starts at {start:.3f} s")
+            report.setdefault("placed", []).append({"track_id": t["id"], "starts_at_s": start, "offset_ms": offset, "confidence": "high", "note": f["note"]})
+            if entry is not None:
+                entry["starts_at_s"] = start
+        elif f["confidence"] == "high":
+            t["placement"]["applied"] = True
+            report["notes"].append(f"{t['name']}: {short}it starts where the other stems start, as far as its attacks and pitch show")
+        else:
+            t["placement"]["applied"] = False
+            report["warnings"].append(f"{t['name']}: {short or 'it may not start where the other stems do; '}{f['note']}. It is left at 0")
+            options = placement.action_for(offset)[1]
+            ask = f"Where in the song does {t['name']} start? {short}{f['note']}."
+            if offset:
+                best = (f"{offset / 1000:.3f} s later than the other stems" if offset > 0
+                        else f"{-offset / 1000:.3f} s earlier than the other stems, so its first {-offset / 1000:.3f} s are missing")
+                ask += (f" The best candidate is a start {best} (`roughmix session set <session> --track {t['id']} {options} --reason \"...\"`),"
+                        " but it is not certain, and a clip left at 0 plays the file at the wrong point of the song.")
+            report["questions"].append({"track_id": t["id"], "files": entry["files"] if entry else [], "ask": ask, "confidence": f["confidence"], "offset_ms": offset})
 
 
 CAPTURE_QUALIFIERS = ("in", "out", "top", "bottom", "di", "amp", "close", "far", "beater", "shell", "mid", "side",
