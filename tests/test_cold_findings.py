@@ -501,12 +501,14 @@ def test_captures_of_one_instrument_share_its_loudness(capsys, tmp_path):
     proj = tmp_path / "song"
     d, code = _run(capsys, "session", "init", str(stems), "--out", str(proj), "--compact")
     assert code == 0, d
-    tracks = {t["id"]: t for t in json.loads((proj / "session.json").read_text())["tracks"]}
+    session = json.loads((proj / "session.json").read_text())
+    tracks = {t["id"]: t for t in session["tracks"]}
     sp = knowledge.StartingPoints(knowledge.load_rules())
 
     def landed(tid: str) -> float:      # loudness after the fader and the high-pass
-        t, f = tracks[tid], stems / f"{tid.replace('-', ' ')}.wav"
-        x, sr = audio.load(f)
+        t = tracks[tid]
+        source = session["sources"][t["clips"][0]["source"]]
+        x, sr = audio.load(proj / source["path"])
         y = effects.apply_inserts(x, t["inserts"], sr, 120.0, []) * dsp.db_to_lin(t["gain_db"])
         return loudness.integrated_loudness(y, sr)
 
